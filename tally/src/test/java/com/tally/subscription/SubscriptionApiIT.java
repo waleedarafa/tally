@@ -69,15 +69,13 @@ class SubscriptionApiIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void anAccountMayHaveSeveralLiveSubscriptions() {
+    void aSecondLiveSubscriptionIsRefusedWhileTheGuardExists() {
         UUID account = account();
-        SubscriptionView basic = subscriptions.subscribe(account, "BASIC");
-        SubscriptionView premium = subscriptions.subscribe(account, "PREMIUM");
+        subscriptions.subscribe(account, "BASIC");
 
-        assertThat(premium.id()).isNotEqualTo(basic.id());
-        assertThat(events.stream(SubscriptionChanged.class)).hasSize(2);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM subscription.subscription WHERE account_id = ?",
-                Long.class, account)).isEqualTo(2);
+        assertThatThrownBy(() -> subscriptions.subscribe(account, "PREMIUM"))
+                .isInstanceOf(AlreadySubscribedException.class);
+        assertThat(events.stream(SubscriptionChanged.class)).hasSize(1);
     }
 
     @Test
@@ -207,9 +205,9 @@ class SubscriptionApiIT extends AbstractIntegrationTest {
                 .containsExactly(SubscriptionChangeType.STARTED);
         assertThat(events.stream(SubscriptionChanged.class)).hasSize(1);
 
-        SubscriptionView other = subscriptions.subscribe(account, "PREMIUM", UUID.randomUUID());
-        assertThat(other.id()).isNotEqualTo(first.id());
-        assertThat(events.stream(SubscriptionChanged.class)).hasSize(2);
+        assertThatThrownBy(() -> subscriptions.subscribe(account, "PREMIUM", UUID.randomUUID()))
+                .isInstanceOf(AlreadySubscribedException.class);
+        assertThat(events.stream(SubscriptionChanged.class)).hasSize(1);
     }
 
     @Test

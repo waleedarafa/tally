@@ -178,8 +178,9 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "201":
           description: >
-            The subscription started. A different Idempotency-Key starts another subscription
-            of the same account (ADR-046). A retry of the same key returns the existing one.
+            The subscription started. A different Idempotency-Key starts another subscription of
+            the same account only once the guard is dropped (ADR-058); while it exists, the second is
+            refused as already-subscribed. A retry of the same key returns the existing one.
           content:
             application/json:
               schema:
@@ -195,6 +196,8 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "409":
           description: >
+            `already-subscribed`: the account already has a live subscription; until a later release drops
+            the guard, ADR-058.
             `account-blocked`: the account's standing is BLOCKED.
             `request-in-progress`: a request with this Idempotency-Key is still being handled; see Retry-After.
             `concurrent-change`: the request met a change made at the same time (a lost lock or a deadlock);
@@ -334,7 +337,10 @@ components:
           type: string
         country:
           type: string
-          description: ISO 3166-1 alpha-2, set at open, for example AE.
+          nullable: true
+          description: >
+            ISO 3166-1 alpha-2, set at open, for example AE. Null only for an account opened by the previous release
+            during a rolling deploy (ADR-058).
     PaymentStatus:
       type: object
       required: [reference, state, failureReason]

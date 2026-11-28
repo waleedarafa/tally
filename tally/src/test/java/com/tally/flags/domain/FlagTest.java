@@ -235,9 +235,25 @@ class FlagTest {
         Flags flags = new Flags();
         flags.define(NAME, NOW);
 
-        for (String bad : new String[]{"USA", "A", "A1", null, ""}) {
+        for (String bad : new String[]{"USA", "A", "A1", ""}) {
             assertThatThrownBy(() -> flags.isOn(NAME, ACCOUNT_A, bad)).isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    @Test
+    void aNullCountryMeansCountryNotKnown() {
+        Flags flags = new Flags();
+        flags.define(NAME, NOW);
+        flags.assignCountry(NAME, "AE", true, NOW);
+        flags.assignAccount(NAME, ACCOUNT_A, false, NOW);
+
+        // The country assignment cannot be consulted; the account assignment wins, then the default.
+        assertThat(flags.isOn(NAME, ACCOUNT_A, null)).isFalse();
+        assertThat(flags.isOn(NAME, ACCOUNT_B, null)).isFalse();
+
+        flags.assignAccount(NAME, ACCOUNT_A, true, NOW);
+
+        assertThat(flags.isOn(NAME, ACCOUNT_A, null)).isTrue();
     }
 
     @Test

@@ -3,9 +3,10 @@ package com.tally.invoicing;
 import com.fasterxml.jackson.annotation.JsonEnumDefaultValue;
 
 /**
- * Brief section 1. A failed payment is recorded only; slice 1 has no retries or dunning. Crosses
- * module boundaries ({@link InvoiceView}), so it has an {@code UNKNOWN} default for values this
- * version does not know (CLAUDE.md rule 7). Never stored: the invoice table's check rejects it.
+ * The invoice's status. This release never writes {@code DRAFT} or {@code TAX_QUOTED}; it reads them so the next
+ * release can roll out (ADR-058). One release before anything writes them, this release adds the values and a
+ * status converter that maps an unknown value to {@code UNKNOWN}, so a DRAFT or TAX_QUOTED row a newer release
+ * stores is read without failing (CLAUDE.md rule 7). {@code UNKNOWN} keeps {@code @JsonEnumDefaultValue}.
  */
 public enum InvoiceStatus {
     DRAFT, TAX_QUOTED, PAYMENT_PENDING, PAID, PAYMENT_FAILED,
