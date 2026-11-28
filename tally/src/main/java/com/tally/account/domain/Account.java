@@ -30,7 +30,7 @@ public class Account {
     @Column(name = "time_zone", nullable = false)
     private String timeZone;
 
-    @Column(nullable = false)
+    @Column(nullable = true)
     private String country;
 
     @Column(name = "payment_token")
@@ -104,6 +104,10 @@ public class Account {
         return ZoneId.of(timeZone);
     }
 
+    /**
+     * The account's country, or {@code null} only for an account opened by the previous release during a rolling
+     * deploy (ADR-058): that release inserts without it, and this release treats a missing country as not known.
+     */
     public String country() {
         return country;
     }

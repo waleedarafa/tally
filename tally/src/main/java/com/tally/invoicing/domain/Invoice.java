@@ -51,7 +51,6 @@ public class Invoice {
     @Column(name = "period_invoice_id")
     private UUID periodInvoiceId;
 
-    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private InvoiceStatus status;
 
@@ -364,10 +363,11 @@ public class Invoice {
 
     /**
      * Returns whether the invoice changed. A failed invoice can still be paid: reconciliation may
-     * find that a charge reported as failed went through (FR-018).
+     * find that a charge reported as failed went through (FR-018). A DRAFT, TAX_QUOTED or UNKNOWN invoice is not
+     * this release's to pay: it is never changed (ADR-058).
      */
     public boolean paid(Instant now) {
-        if (status == InvoiceStatus.PAID) {
+        if (status != InvoiceStatus.PAYMENT_PENDING && status != InvoiceStatus.PAYMENT_FAILED) {
             return false;
         }
         status = InvoiceStatus.PAID;

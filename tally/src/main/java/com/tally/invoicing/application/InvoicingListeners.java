@@ -88,9 +88,11 @@ class InvoicingListeners {
         if (issued.amount().minorUnits() == 0) {
             return;
         }
-        // An upgrade adjustment is issued already PAID against a charge that has already succeeded
-        // (ADR-041). Collecting it again would charge the household twice.
-        if (invoices.find(issued.invoiceId()).map(invoice -> invoice.status() == InvoiceStatus.PAID).orElse(false)) {
+        // Collect only a PAYMENT_PENDING invoice: an upgrade adjustment is issued already PAID against a charge
+        // that has already succeeded (ADR-041), and a DRAFT, TAX_QUOTED or UNKNOWN invoice is this release's to
+        // read but not to collect (ADR-058).
+        if (invoices.find(issued.invoiceId())
+                .map(invoice -> invoice.status() != InvoiceStatus.PAYMENT_PENDING).orElse(false)) {
             return;
         }
         String token = accounts.get(issued.accountId()).flatMap(AccountView::paymentToken)
