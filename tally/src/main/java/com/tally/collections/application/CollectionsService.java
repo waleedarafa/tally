@@ -87,7 +87,9 @@ class CollectionsService implements Collections, QueueHandler {
      * repeat can arrive), or opens one. The case opens with an atomic insert, and only the call that opens it schedules
      * its timetable, in the same transaction. A repeated decline adds nothing. A decline of an invoice Invoicing says is
      * paid (a publication resubmitted late) adds nothing: the case covers unpaid invoices only, and only
-     * {@code InvoicePaid} moves it back. A join changes neither the case's state nor the standing.
+     * {@code InvoicePaid} moves it back. A DRAFT, TAX_QUOTED or UNKNOWN invoice (an invoice of the next release,
+     * ADR-058) is this release's to read but not to collect, so its decline joins no case. A join changes neither the
+     * case's state nor the standing.
      *
      * <p>A decline of a subscription's first invoice opens no case (025, decision 1 option A): the subscription ends,
      * with reason {@code FIRST_PAYMENT_DECLINED}, and the household signs up again with a card that works. An invoice
@@ -100,6 +102,15 @@ class CollectionsService implements Collections, QueueHandler {
         if (invoice.map(i -> i.status() == InvoiceStatus.PAID).orElse(false)) {
             log.info("Invoice {} of account {} is paid; its decline joins no case", declined.invoiceId(),
                     declined.accountId());
+            return;
+        }
+        // A DRAFT, TAX_QUOTED or UNKNOWN invoice is this release's to read but not to collect (ADR-058): its
+        // decline joins no case.
+        if (invoice.map(i -> i.status() == InvoiceStatus.DRAFT
+                || i.status() == InvoiceStatus.TAX_QUOTED
+                || i.status() == InvoiceStatus.UNKNOWN).orElse(false)) {
+            log.info("Invoice {} of account {} is {}; its decline joins no case", declined.invoiceId(),
+                    declined.accountId(), invoice.get().status());
             return;
         }
         if (invoice.map(this::firstOfItsSubscription).orElse(false)) {
