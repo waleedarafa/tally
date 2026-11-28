@@ -43,20 +43,15 @@ public final class Flags {
     }
 
     /**
-     * The flag's effective state for an account in a country: account, then country, then default. A null country
-     * means "country not known" (an account opened without one during a rolling deploy, ADR-058): the country
-     * assignments are skipped and the default stands.
+     * The flag's effective state for an account in a country: account, then country, then default.
      */
     public boolean isOn(String name, UUID accountId, String country) {
         Flag flag = flag(name);
         requireAccountId(accountId);
+        String countryCode = normaliseCountry(country);
         if (flag.accountAssignments.containsKey(accountId)) {
             return flag.accountAssignments.get(accountId);
         }
-        if (country == null) {
-            return flag.defaultOn;
-        }
-        String countryCode = normaliseCountry(country);
         if (flag.countryAssignments.containsKey(countryCode)) {
             return flag.countryAssignments.get(countryCode);
         }

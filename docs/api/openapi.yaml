@@ -669,10 +669,7 @@ components:
           type: string
         country:
           type: string
-          nullable: true
-          description: >
-            ISO 3166-1 alpha-2, set at open, for example AE. Null only for an account opened by the previous release
-            during a rolling deploy (ADR-058).
+          description: ISO 3166-1 alpha-2, set at open, for example AE.
     PaymentStatus:
       type: object
       required: [reference, state, failureReason]
