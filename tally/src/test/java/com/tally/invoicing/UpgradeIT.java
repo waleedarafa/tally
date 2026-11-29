@@ -18,6 +18,7 @@ import com.tally.offers.PriceQuote;
 import com.tally.offers.QuoteReason;
 import com.tally.payment.PaymentApi;
 import com.tally.platform.TestClock;
+import com.tally.payment.PaymentSucceeded;
 import com.tally.shared.Money;
 import com.tally.subscription.SubscriptionApi;
 import com.tally.subscription.SubscriptionView;
@@ -32,13 +33,16 @@ import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * WAR-62: a mid-period upgrade on day 16 of a 30-day period, the unpaid refusal (ADR-042), and a
@@ -87,6 +91,12 @@ class UpgradeIT extends AbstractProviderIntegrationTest {
 
     @Autowired
     PaymentApi payments;
+
+    @Autowired
+    ApplicationEventPublisher events;
+
+    @Autowired
+    TransactionTemplate transactions;
 
     @BeforeEach
     void goldenOffersAndAprilClock() {
@@ -313,9 +323,9 @@ class UpgradeIT extends AbstractProviderIntegrationTest {
         invoicing.upgrade(subscription.id(), GOLDEN_PREMIUM);
 
         String baseReference = "INV-" + Invoice.idOfAdjustment(period.id(), 1);
-        await().atMost(Duration.ofSeconds(15)).until(() -> "DECLINED".equals(jdbc.queryForObject(
+        await().atMost(Duration.ofSeconds(15)).until(() -> Objects.equals(jdbc.queryForObject(
                 "SELECT closed_reason FROM invoicing.upgrade_intent WHERE payment_reference = ?",
-                String.class, baseReference)));
+                String.class, baseReference), "DECLINED"));
 
         FakeProvider.mode("NORMAL");
         invoicing.upgrade(subscription.id(), GOLDEN_PREMIUM);
@@ -329,4 +339,68 @@ class UpgradeIT extends AbstractProviderIntegrationTest {
                 "SELECT completed_at IS NOT NULL FROM invoicing.upgrade_intent WHERE payment_reference = ?",
                 Boolean.class, retryReference));
     }
+
+    @Test
+    void aLateSuccessOfADeclinedUpgradeCompletesIt() {
+        UUID account = account(FakeProvider.token());
+        SubscriptionView subscription = subscriptions.subscribe(account, GOLDEN_BASIC);
+        InvoiceView period = awaitPeriodInvoice(account, InvoiceStatus.PAID);
+
+        clock.set(DAY_16);
+        FakeProvider.mode("DECLINE_HARD(100)");
+        invoicing.upgrade(subscription.id(), GOLDEN_PREMIUM);
+
+        String reference = "INV-" + Invoice.idOfAdjustment(period.id(), 1);
+        await().atMost(Duration.ofSeconds(15)).until(() -> Objects.equals(jdbc.queryForObject(
+                "SELECT closed_reason FROM invoicing.upgrade_intent WHERE payment_reference = ?",
+                String.class, reference), "DECLINED"));
+
+        transactions.executeWithoutResult(tx -> events.publishEvent(new PaymentSucceeded(UUID.randomUUID(),
+                clock.instant(), account, reference, NET, "chg_1", 1L)));
+
+        await().atMost(Duration.ofSeconds(15)).until(() -> subscriptions.get(subscription.id())
+                .map(s -> s.planId().equals(GOLDEN_PREMIUM)).orElse(false));
+        await().atMost(Duration.ofSeconds(15)).until(() -> jdbc.queryForObject(
+                "SELECT completed_at IS NOT NULL FROM invoicing.upgrade_intent WHERE payment_reference = ?",
+                Boolean.class, reference));
+
+        assertThat(invoices.find(Invoice.idOfAdjustment(period.id(), 1))).isPresent();
+    }
+
+    @Test
+    void aRetriedUpgradeThenALateSuccessOfTheDeclinedChargeIsDueForRefund() {
+        UUID account = account(FakeProvider.token());
+        SubscriptionView subscription = subscriptions.subscribe(account, GOLDEN_BASIC);
+        InvoiceView period = awaitPeriodInvoice(account, InvoiceStatus.PAID);
+
+        clock.set(DAY_16);
+        FakeProvider.mode("DECLINE_HARD(100)");
+        invoicing.upgrade(subscription.id(), GOLDEN_PREMIUM);
+
+        String baseReference = "INV-" + Invoice.idOfAdjustment(period.id(), 1);
+        await().atMost(Duration.ofSeconds(15)).until(() -> Objects.equals(jdbc.queryForObject(
+                "SELECT closed_reason FROM invoicing.upgrade_intent WHERE payment_reference = ?",
+                String.class, baseReference), "DECLINED"));
+
+        FakeProvider.mode("NORMAL");
+        invoicing.upgrade(subscription.id(), GOLDEN_PREMIUM);
+
+        String retryReference = baseReference + "-retry-2";
+        await().atMost(Duration.ofSeconds(15)).until(() -> subscriptions.get(subscription.id())
+                .map(s -> s.planId().equals(GOLDEN_PREMIUM)).orElse(false));
+        await().atMost(Duration.ofSeconds(15)).until(() -> jdbc.queryForObject(
+                "SELECT completed_at IS NOT NULL FROM invoicing.upgrade_intent WHERE payment_reference = ?",
+                Boolean.class, retryReference));
+
+        transactions.executeWithoutResult(tx -> events.publishEvent(new PaymentSucceeded(UUID.randomUUID(),
+                clock.instant(), account, baseReference, NET, "chg_1", 1L)));
+
+        await().atMost(Duration.ofSeconds(15)).until(() -> Objects.equals(jdbc.queryForObject(
+                "SELECT closed_reason FROM invoicing.upgrade_intent WHERE payment_reference = ?",
+                String.class, baseReference), "REFUND_DUE"));
+
+        assertThat(invoices.adjustmentsOf(period.id())).hasSize(1);
+        assertThat(subscriptions.get(subscription.id()).orElseThrow().planId()).isEqualTo(GOLDEN_PREMIUM);
+    }
 }
+

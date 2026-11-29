@@ -178,6 +178,33 @@ class UpgradeCommandTest {
         boolean hideOpenOnce = false;
 
         @Override
+        public boolean reopenDeclined(String paymentReference) {
+            UpgradeIntent intent = byReference.get(paymentReference);
+            if (intent == null || intent.completed() || !intent.closed()
+                    || intent.closure() != UpgradeIntent.Closure.DECLINED) {
+                return false;
+            }
+            boolean anotherOpen = byReference.values().stream()
+                    .anyMatch(i -> i.open() && i.periodInvoiceId().equals(intent.periodInvoiceId()));
+            if (anotherOpen) {
+                return false;
+            }
+            byReference.put(paymentReference, UpgradeIntent.place(intent.paymentReference(),
+                    intent.subscriptionId(), intent.accountId(), intent.newPlanId(), intent.newOfferVersion(),
+                    intent.periodInvoiceId(), intent.quote()));
+            return true;
+        }
+
+        @Override
+        public void markDeclinedRefundDue(String paymentReference, Instant closedAt) {
+            UpgradeIntent intent = byReference.get(paymentReference);
+            if (intent != null && !intent.completed() && intent.closed()
+                    && intent.closure() == UpgradeIntent.Closure.DECLINED) {
+                byReference.put(paymentReference, intent.closed(UpgradeIntent.Closure.REFUND_DUE, closedAt));
+            }
+        }
+
+        @Override
         public boolean place(UpgradeIntent intent) {
             if (byReference.containsKey(intent.paymentReference())) {
                 return false;
@@ -221,6 +248,13 @@ class UpgradeCommandTest {
             return byReference.values().stream()
                     .filter(i -> i.open() && periodInvoiceId.equals(i.periodInvoiceId()))
                     .findFirst();
+        }
+
+        @Override
+        public long refundsDue() {
+            return byReference.values().stream()
+                    .filter(i -> i.closed() && i.closure() == UpgradeIntent.Closure.REFUND_DUE)
+                    .count();
         }
     }
 

@@ -83,6 +83,12 @@ class InvoiceIssuer {
                 new PricingReason(quote.reason().offerId(), quote.reason().offerVersion(), quote.reason().kind(),
                         quote.reason().flags()),
                 periodStart, periodEnd, billedFor);
+        // A missing country is not an error: the invoice is tax-not-known (ADR-064), so it waits as a DRAFT.
+        if (account.country() == null) {
+            log.info("Account {} has no country; invoice {} is stored as DRAFT and waits on the tax-quote queue (ADR-064)",
+                    account.id(), invoice.id());
+            return waitDrafted(invoice);
+        }
         TaxRequest taxRequest = new TaxRequest(account.country(), invoice.amount().currency(), invoice.amount(),
                 LocalDate.ofInstant(billedFor, account.timeZone()));
         TaxQuote tax;
@@ -91,13 +97,7 @@ class InvoiceIssuer {
         } catch (TaxUnavailableException | TaxQuoteRefusedException e) {
             log.warn("Tax for invoice {} could not be quoted; it is stored as DRAFT and goes to the tax-quote queue",
                     invoice.id(), e);
-            return transactions.execute(tx -> {
-                if (!invoices.addIfAbsent(invoice)) {
-                    return Optional.empty();
-                }
-                taxQuoteWorker.enqueue(invoice.id(), clock.instant().plus(taxProperties.retryDelay()));
-                return Optional.of(invoice);
-            });
+            return waitDrafted(invoice);
         }
         invoice.quoteTax(tax);
         Instant now = clock.instant();
@@ -112,6 +112,17 @@ class InvoiceIssuer {
                 events.publishEvent(new InvoicePaid(UUID.randomUUID(), now, invoice.accountId(), invoice.id(),
                         invoice.paymentReference(), invoice.version()));
             }
+            return Optional.of(invoice);
+        });
+    }
+
+    /** Stores the DRAFT unless it is there already, then queues it on the tax-quote queue (ADR-050, ADR-064). */
+    private Optional<Invoice> waitDrafted(Invoice invoice) {
+        return transactions.execute(tx -> {
+            if (!invoices.addIfAbsent(invoice)) {
+                return Optional.empty();
+            }
+            taxQuoteWorker.enqueue(invoice.id(), clock.instant().plus(taxProperties.retryDelay()));
             return Optional.of(invoice);
         });
     }
