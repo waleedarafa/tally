@@ -59,7 +59,7 @@ class F14AlertRulesAgreeIT extends AbstractIntegrationTest {
      * Runbooks for a planned procedure, which no alert starts. Short on purpose: every other runbook belongs to an
      * alert.
      */
-    static final Set<String> NAMED_BY_NO_RULE = Set.of("access-rebuild.md");
+    static final Set<String> NAMED_BY_NO_RULE = Set.of("access-rebuild.md", "release-3-accounts-without-country.md");
 
     // The management port: health and metrics are served apart from the API (Slice 4, brief rule 10).
     @LocalManagementPort
