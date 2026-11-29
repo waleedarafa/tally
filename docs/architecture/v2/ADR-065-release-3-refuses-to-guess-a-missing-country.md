@@ -1,6 +1,6 @@
 # ADR-065. Release 3 refuses to guess a missing account country
 
-**Status:** Accepted, 29 November 2026 (review 2 of #99, nit on V64; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 29 November 2026 (review 2 of #99, nit on V64).
 
 ## Context
 
