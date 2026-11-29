@@ -1,6 +1,6 @@
 # ADR-059. Partner notices are idempotent by their partner sequence, not by an Idempotency-Key
 
-**Status:** Accepted, 28 November 2026 (review of #97, nit 2; taken by delegation, Waleed 2026-11-18 "Feel free to take decisions").
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 28 November 2026 (review of #97, nit 2).
 
 ## Context
 
