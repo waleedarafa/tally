@@ -44,6 +44,27 @@ Check `tally.tax.base-url`, the timeouts (`connect-timeout`, `read-timeout`) and
 ### (c) One country has no rate
 An unknown jurisdiction counts as unavailable. Check the account's country against the entries under `tally.tax.rates` (or the service's list), and add the missing rate. Do not change the account's country to get past this.
 
+### (d) The account has no country
+During release 1's rollout the previous release could open accounts without a country (ADR-058). Release 2 does not quote tax for them: their invoices wait as drafts, and an upgrade is refused (ADR-064). The log line is `Account <id> has no country; invoice <id> ...`.
+
+```sql
+-- Accounts without a country, with their waiting drafts.
+SELECT a.id AS account_id, a.created_at, count(i.id) AS waiting_drafts
+FROM account.account a
+LEFT JOIN invoicing.invoice i ON i.account_id = a.id AND i.status = 'DRAFT' AND i.issued_at IS NULL
+WHERE a.country IS NULL
+GROUP BY a.id, a.created_at
+ORDER BY a.created_at;
+```
+
+Find each account's real country from a source that states it: the household itself, through support. Do not guess it, and do not use a default: tax and flags follow the country (ADR-065). Record it as an ISO 3166-1 alpha-2 code, one account at a time:
+
+```sql
+UPDATE account.account SET country = '<CC>' WHERE id = '<account id>' AND country IS NULL;
+```
+
+The next retry quotes tax and issues the waiting drafts; nothing else is needed. Release 3 does not deploy while any account has no country (ADR-065, `release-3-accounts-without-country.md`).
+
 ## Never
 
 - **Never issue a draft by editing its row** (status or `issued_at`): an issued invoice is never edited (I1), and one issued without tax under-bills the household and creates a VAT liability (ADR-050).
