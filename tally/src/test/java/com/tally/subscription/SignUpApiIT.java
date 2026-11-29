@@ -102,21 +102,26 @@ class SignUpApiIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void aSecondSubscriptionWithAnotherKeyIsRefusedWhileTheGuardExists() {
+    void aSecondSubscriptionWithAnotherKeyIsCreated() {
         UUID account = account();
-        assertThat(signUp(UUID.randomUUID().toString(), account, "BASIC").getStatusCode().value()).isEqualTo(201);
+        ResponseEntity<String> first = signUp(UUID.randomUUID().toString(), account, "BASIC");
+        ResponseEntity<String> second = signUp(UUID.randomUUID().toString(), account, "BASIC");
 
-        assertProblem(signUp(UUID.randomUUID().toString(), account, "BASIC"), 409, "/problems/already-subscribed");
+        assertThat(first.getStatusCode().value()).isEqualTo(201);
+        assertThat(second.getStatusCode().value()).isEqualTo(201);
+        assertThat(second.getBody()).isNotEqualTo(first.getBody());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM subscription.subscription WHERE account_id = ?",
+                Long.class, account)).isEqualTo(2);
     }
 
     /**
-     * One person signs up in two browser tabs at once: one account, two keys, two tokens. Both requests take the
-     * account's row lock when they record the payment token. The test holds that lock until both are waiting,
-     * then releases it: one request takes the lock first, subscribes and commits; the other waits, then finds
-     * the account already has a live subscription and is told so, with one row left for the account.
+     * One person signs up in two browser tabs at once: one account, two keys, two tokens (ADR-046). Both
+     * requests take the account's row lock when they record the payment token. The test holds that lock
+     * until both are waiting, then releases it: the two writes then run one after the other, both
+     * subscribe, and neither fails as {@code /problems/concurrent-change}.
      */
     @Test
-    void twoSignUpsForOneAccountAtTheSameTimeGiveOneSubscriptionAndOneAlreadySubscribed() throws Exception {
+    void twoSignUpsForOneAccountAtTheSameTimeBothSucceed() throws Exception {
         UUID account = account();
         List<CompletableFuture<ResponseEntity<String>>> tabs;
         try (Connection holder = dataSource.getConnection()) {
@@ -141,11 +146,10 @@ class SignUpApiIT extends AbstractIntegrationTest {
 
         System.out.println("SIGN-UP-RACE answers: " + answers.stream()
                 .map(a -> a.getStatusCode().value() + " " + a.getBody()).toList());
-        assertThat(answers).extracting(a -> a.getStatusCode().value()).containsExactlyInAnyOrder(201, 409);
-        assertProblem(answers.stream().filter(a -> a.getStatusCode().value() == 409).findFirst().orElseThrow(), 409,
-                "/problems/already-subscribed");
+        assertThat(answers).extracting(a -> a.getStatusCode().value()).containsExactlyInAnyOrder(201, 201);
+        assertThat(answers.get(0).getBody()).isNotEqualTo(answers.get(1).getBody());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM subscription.subscription WHERE account_id = ?",
-                Long.class, account)).isEqualTo(1);
+                Long.class, account)).isEqualTo(2);
     }
 
     /** Sessions of this test class's database that wait on a lock (ADR-029: other classes have other databases). */
