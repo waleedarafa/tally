@@ -245,6 +245,13 @@ class UpgradeCommandTest {
                     .filter(i -> i.open() && periodInvoiceId.equals(i.periodInvoiceId()))
                     .findFirst();
         }
+
+        @Override
+        public long refundsDue() {
+            return byReference.values().stream()
+                    .filter(i -> i.closed() && i.closure() == UpgradeIntent.Closure.REFUND_DUE)
+                    .count();
+        }
     }
 
     static final class FakeCreditNotes implements CreditNotes {

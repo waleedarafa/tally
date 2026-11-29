@@ -127,6 +127,15 @@ class JdbcUpgradeIntents implements UpgradeIntents {
                 """, completedAt.atOffset(ZoneOffset.UTC), paymentReference);
     }
 
+    @Override
+    public long refundsDue() {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM invoicing.upgrade_intent
+                WHERE closed_reason = 'REFUND_DUE' AND refund_recorded_at IS NULL
+                """, Long.class);
+        return count == null ? 0 : count;
+    }
+
     private UpgradeIntent mapRow(ResultSet rs, int rowNum) throws SQLException {
         UpgradeIntent intent = UpgradeIntent.place(rs.getString("payment_reference"),
                 rs.getObject("subscription_id", UUID.class), rs.getObject("account_id", UUID.class),

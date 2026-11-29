@@ -38,4 +38,7 @@ public interface UpgradeIntents {
 
     /** The intent for {@code periodInvoiceId} that is not completed and not closed, if any. */
     Optional<UpgradeIntent> openFor(UUID periodInvoiceId);
+
+    /** Intents closed REFUND_DUE whose refund is not recorded (ADR-062). */
+    long refundsDue();
 }

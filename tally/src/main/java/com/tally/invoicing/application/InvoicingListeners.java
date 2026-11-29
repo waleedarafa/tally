@@ -97,7 +97,8 @@ class InvoicingListeners {
 
     @ApplicationModuleListener
     void on(PaymentSucceeded succeeded) {
-        // An upgrade's adjustment invoice is issued already paid and shares the first attempt's reference, so the intent decides (ADR-061).
+        // An upgrade's adjustment invoice is issued already paid and shares the first attempt's reference,
+        // so the intent decides (ADR-061).
         if (upgrades.completeAfterCharge(succeeded.reference())) {
             return;
         }
