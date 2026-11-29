@@ -16,6 +16,7 @@ import com.tally.invoicing.domain.Invoices;
 import com.tally.invoicing.domain.TaxQuote;
 import com.tally.invoicing.domain.TaxRates;
 import com.tally.invoicing.domain.TaxRequest;
+import com.tally.invoicing.domain.TaxUnavailableException;
 import com.tally.invoicing.domain.PeriodInvoicePaidGuard;
 import com.tally.invoicing.domain.UpgradeIntent;
 import com.tally.invoicing.domain.UpgradeIntents;
@@ -115,6 +116,9 @@ class UpgradeService {
                 new IllegalStateException("Account " + subscription.accountId() + " has no payment token"));
         Optional<UpgradeIntent> open = intents.openFor(periodInvoice.id());
         if (open.isEmpty()) {
+            if (account.country() == null) {
+                throw new TaxUnavailableException("Account " + subscription.accountId() + " has no country; the upgrade cannot be taxed (ADR-064)");
+            }
             int sequence = invoices.adjustmentsOf(periodInvoice.id()).size() + 1;
             String base = "INV-" + Invoice.idOfAdjustment(periodInvoice.id(), sequence);
             String reference = base;
