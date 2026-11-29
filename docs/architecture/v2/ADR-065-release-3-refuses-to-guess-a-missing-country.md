@@ -8,7 +8,7 @@ ADR-058 (option A) says release 3's V64 "backfills a NULL `account.country` to `
 
 Release 2 already treats such an account as "tax not known" and pages through `TaxQuoteStuck` (ADR-064). So by the time release 3 deploys, an operator has had the chance to record each account's real country.
 
-V64 is not edited. It has been applied in test databases, and ADR-058 treats that as applied: "never edit an applied migration" had an exception only for V52, V55 and V57.
+V64 is not edited. ADR-058's exception to "never edit an applied migration" named only V52, V55 and V57, and a guard placed before V64 gets the same result without touching it.
 
 ## Decision
 
@@ -26,5 +26,5 @@ V64 is not edited. It has been applied in test databases, and ADR-058 treats tha
 ## Rejected
 
 - **Keep V64's US backfill and list the accounts in a runbook** (the review's suggestion): the accounts would already be taxed as US before anyone read the list.
-- **Edit V64** to drop the backfill: it would need an exception to never editing a migration, and the guard gets the same result without one.
+- **Edit V64** to drop the backfill: it would stretch an exception Waleed granted for three named migrations, and the guard gets the same result without it.
 - **Backfill from the time zone or the currency:** neither states where the household lives; it is still a guess.
