@@ -13,6 +13,10 @@ import com.tally.invoicing.domain.CreditNotes;
 import com.tally.invoicing.domain.Invoice;
 import com.tally.invoicing.domain.InvoiceLine;
 import com.tally.invoicing.domain.Invoices;
+import com.tally.invoicing.domain.TaxQuote;
+import com.tally.invoicing.domain.TaxRates;
+import com.tally.invoicing.domain.TaxRequest;
+import com.tally.invoicing.domain.TaxUnavailableException;
 import com.tally.invoicing.domain.PeriodInvoicePaidGuard;
 import com.tally.invoicing.domain.UpgradeIntent;
 import com.tally.invoicing.domain.UpgradeIntents;
@@ -28,6 +32,7 @@ import com.tally.shared.Money;
 import com.tally.subscription.SubscriptionApi;
 import com.tally.subscription.SubscriptionSnapshot;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -61,10 +66,11 @@ class UpgradeService {
     private final CreditNotes credits;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final TaxRates taxRates;
 
     UpgradeService(SubscriptionApi subscriptions, Invoices invoices, AccountApi accounts, Offers offers,
             Pricing pricing, PaymentApi payments, UpgradeIntents intents, CreditNotes credits,
-            ApplicationEventPublisher events, Clock clock) {
+            ApplicationEventPublisher events, Clock clock, TaxRates taxRates) {
         this.subscriptions = subscriptions;
         this.invoices = invoices;
         this.accounts = accounts;
@@ -75,6 +81,7 @@ class UpgradeService {
         this.credits = credits;
         this.events = events;
         this.clock = clock;
+        this.taxRates = taxRates;
     }
 
     /**
@@ -109,6 +116,9 @@ class UpgradeService {
                 new IllegalStateException("Account " + subscription.accountId() + " has no payment token"));
         Optional<UpgradeIntent> open = intents.openFor(periodInvoice.id());
         if (open.isEmpty()) {
+            if (account.country() == null) {
+                throw new TaxUnavailableException("Account " + subscription.accountId() + " has no country; the upgrade cannot be taxed (ADR-064)");
+            }
             int sequence = invoices.adjustmentsOf(periodInvoice.id()).size() + 1;
             String base = "INV-" + Invoice.idOfAdjustment(periodInvoice.id(), sequence);
             String reference = base;
@@ -117,19 +127,24 @@ class UpgradeService {
                 attempt++;
                 reference = base + "-retry-" + attempt;
             }
-            long creditMinor = quote.lines().stream()
-                    .filter(line -> line.amount().minorUnits() < 0)
-                    .mapToLong(line -> -line.amount().minorUnits())
-                    .sum();
-            Money credit = new Money(creditMinor, quote.lines().get(0).amount().currency());
+            TaxQuote tax = taxRates.quote(new TaxRequest(account.country(), quote.total().currency(),
+                    UpgradeIntent.netChargeOf(quote), effectiveDate));
+            UpgradeIntent placed = UpgradeIntent.place(reference, subscription.id(), subscription.accountId(), newPlanId,
+                    newVersion, periodInvoice.id(), quote, tax);
             Money available = availableToCredit(periodInvoice, sequence);
-            if (credit.minorUnits() > available.minorUnits()) {
+            if (placed.netCredit().minorUnits() > available.minorUnits()) {
                 throw new IllegalStateException("The upgrade of subscription " + subscription.id() + " would credit "
-                        + credit + " but only " + available + " is left to credit; nothing was charged");
+                        + placed.netCredit() + " but only " + available + " is left to credit; nothing was charged");
             }
-            UpgradeIntent placed = UpgradeIntent.place(reference, subscription.id(), subscription.accountId(), newPlanId, newVersion, periodInvoice.id(), quote);
+            if (placed.netCredit().plus(placed.creditTax()).minorUnits() > available.minorUnits()) {
+                placed = placed.withCreditCap(available);
+            }
+            if (placed.charge().minorUnits() <= 0) {
+                throw new IllegalArgumentException("The upgrade of subscription " + subscription.id() + " would collect "
+                        + placed.charge() + " after tax: nothing to collect");
+            }
             if (intents.place(placed)) {
-                payments.requestCollection(reference, subscription.accountId(), placed.quote().total(), token);
+                payments.requestCollection(reference, subscription.accountId(), placed.charge(), token);
                 return;
             }
             // Another caller placed the open intent first (index upgrade_intent_one_open_per_period_invoice).
@@ -143,7 +158,7 @@ class UpgradeService {
             throw new UpgradeAlreadyInProgressException(subscription.id(), inFlight.newPlanId());
         }
         // A retry, or a caller that lost the race, charges the stored intent: its reference and its amount (D1).
-        payments.requestCollection(inFlight.paymentReference(), subscription.accountId(), inFlight.quote().total(), token);
+        payments.requestCollection(inFlight.paymentReference(), subscription.accountId(), inFlight.charge(), token);
     }
 
     /**
@@ -260,13 +275,16 @@ class UpgradeService {
 
     private void issueCreditNote(UpgradeIntent intent, Invoice periodInvoice, int sequence,
             UUID appliedToInvoiceId, Instant now) {
-        List<InvoiceLine> creditLines = intent.quote().lines().stream()
+        List<InvoiceLine> creditLines = new ArrayList<>(intent.quote().lines().stream()
                 .filter(line -> line.amount().minorUnits() < 0)
                 .map(line -> InvoiceLine.of(line.description(),
                         new Money(-line.amount().minorUnits(), line.amount().currency())))
-                .toList();
+                .toList());
         if (creditLines.isEmpty()) {
             return;
+        }
+        if (intent.creditTax().minorUnits() > 0) {
+            creditLines.add(InvoiceLine.of(intent.tax().description(), intent.creditTax()));
         }
         // The credit corrects the invoice that billed the plan being left: the period invoice on the
         // first upgrade of the period (ADR-042), the previous adjustment on a later upgrade (ADR-044).
@@ -310,8 +328,9 @@ class UpgradeService {
                     + " has no charge line to put on the adjustment invoice");
         }
         PricingReason reason = reasonOf(quote.reason());
-        Invoice adjustment = Invoice.issueAdjustment(periodInvoice, sequence, intent.newPlanId(), lines, reason,
-                now, now);
+        Invoice adjustment = Invoice.draftAdjustment(periodInvoice, sequence, intent.newPlanId(), lines, reason, now);
+        adjustment.quoteTax(intent.tax());
+        adjustment.issue(now);
         adjustment.paid(now);
         if (invoices.addIfAbsent(adjustment)) {
             events.publishEvent(new InvoiceIssued(UUID.randomUUID(), now, adjustment.accountId(), adjustment.id(),
