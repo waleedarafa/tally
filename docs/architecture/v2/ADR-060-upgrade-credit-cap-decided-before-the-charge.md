@@ -1,6 +1,6 @@
 # ADR-060. An upgrade's credit cap is decided before the charge and stored on the intent
 
-**Status:** Accepted, 28 November 2026 (review of #97, bugs 1 and 2; taken by delegation, Waleed 2026-11-18 "Feel free to take decisions").
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 28 November 2026 (review of #97, bugs 1 and 2).
 
 ## Context
 
