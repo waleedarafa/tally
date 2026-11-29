@@ -123,9 +123,11 @@ class TaxQuoteFlowTest {
     }
 
     static final class FakeAccounts implements AccountApi {
-        private final AccountView account;
+        private AccountView account;
 
         FakeAccounts(AccountView account) { this.account = account; }
+
+        void setAccount(AccountView account) { this.account = account; }
 
         @Override public Optional<AccountView> get(UUID accountId) { return Optional.of(account); }
 
@@ -349,6 +351,38 @@ class TaxQuoteFlowTest {
     }
 
     @Test
+    void anAccountWithoutCountryStoresADraftAndCallsNoTax() {
+        UUID accountId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        AccountView account = account(accountId, "AED", null);
+        FakeInvoices invoices = new FakeInvoices();
+        FakeAccounts accounts = new FakeAccounts(account);
+        FakePricing pricing = new FakePricing(quoteOneLine(subscriptionId, 1417, "AED"));
+        FakeTaxRates taxRates = new FakeTaxRates(new TaxQuote(Ratio.of(5, 100), "VAT (5%)"));
+        FakeEvents events = new FakeEvents();
+        FakeQueues queues = new FakeQueues();
+        TransactionTemplate transactions = transactions();
+        TaxQuoteWorker worker = worker(queues, invoices, accounts, taxRates, events, transactions);
+        InvoiceIssuer issuer = issuer(queues, invoices, accounts, pricing, taxRates, events, transactions, worker);
+
+        Optional<Invoice> result = issuer.issue(accountId, subscriptionId, "BASIC", 1, 1, PERIOD_START, PERIOD_END, NOW);
+
+        assertThat(result).isPresent();
+        Invoice invoice = result.get();
+        assertThat(invoice.status()).isEqualTo(InvoiceStatus.DRAFT);
+        assertThat(invoice.issuedAt()).isNull();
+        assertThat(invoice.version()).isZero();
+        assertThat(invoice.lines()).hasSize(1);
+        assertThat(invoices.find(invoice.id())).isPresent();
+        assertThat(events.published).noneMatch(e -> e instanceof InvoiceIssued);
+        assertThat(events.published).noneMatch(e -> e instanceof InvoicePaid);
+        assertThat(queues.queue.keys).containsExactly(invoice.id().toString());
+        assertThat(queues.queue.dueAts).containsExactly(NOW.plus(RETRY_DELAY));
+        assertThat(taxRates.calls).isZero();
+        assertThat(taxRates.transactionActiveInsideQuote).isFalse();
+    }
+
+    @Test
     void aDuplicateInvoiceAlreadyInTheDbDuringTheOutageIsNotEnqueuedTwice() {
         UUID accountId = UUID.randomUUID();
         UUID subscriptionId = UUID.randomUUID();
@@ -377,6 +411,50 @@ class TaxQuoteFlowTest {
     }
 
     // --- TaxQuoteWorker ---
+
+    @Test
+    void theWorkerWaitsForACountry() {
+        UUID accountId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        AccountView account = account(accountId, "AED", null);
+        Invoice draft = draft(accountId, subscriptionId, 1417, "AED");
+        FakeInvoices invoices = new FakeInvoices();
+        invoices.add(draft);
+        FakeAccounts accounts = new FakeAccounts(account);
+        FakeTaxRates taxRates = new FakeTaxRates(new TaxQuote(Ratio.of(5, 100), "VAT (5%)"));
+        FakeEvents events = new FakeEvents();
+        FakeQueues queues = new FakeQueues();
+        TransactionTemplate transactions = transactions();
+        TaxQuoteWorker worker = worker(queues, invoices, accounts, taxRates, events, transactions);
+
+        Outcome outcome = worker.handle(new QueueItem(1, draft.id().toString(), NOW, "", 1));
+
+        assertThat(outcome).isEqualTo(Outcome.retryAt(NOW.plus(RETRY_DELAY)));
+        assertThat(invoices.find(draft.id())).hasValueSatisfying(invoice -> {
+            assertThat(invoice.status()).isEqualTo(InvoiceStatus.DRAFT);
+            assertThat(invoice.issuedAt()).isNull();
+        });
+        assertThat(events.published).isEmpty();
+        assertThat(taxRates.calls).isZero();
+
+        // The account gets a country; the next handle quotes tax and issues the invoice.
+        accounts.setAccount(account(accountId, "AED", "AE"));
+
+        Outcome issued = worker.handle(new QueueItem(2, draft.id().toString(), NOW, "", 2));
+
+        assertThat(issued).isEqualTo(Outcome.done());
+        assertThat(invoices.find(draft.id())).hasValueSatisfying(invoice -> {
+            assertThat(invoice.status()).isEqualTo(InvoiceStatus.PAYMENT_PENDING);
+            assertThat(invoice.issuedAt()).isEqualTo(NOW);
+            assertThat(invoice.lines()).hasSize(2);
+            assertThat(invoice.lines().get(1).description()).isEqualTo("VAT (5%)");
+            assertThat(invoice.lines().get(1).amount()).isEqualTo(Money.of(71, "AED"));
+            assertThat(invoice.amount()).isEqualTo(Money.of(1488, "AED"));
+        });
+        assertThat(taxRates.calls).isEqualTo(1);
+        assertThat(events.published).filteredOn(e -> e instanceof InvoiceIssued).hasSize(1);
+    }
+
 
     @Test
     void whenTaxIsStillDownTheWorkerRetriesAndLeavesTheInvoiceDrafted() {

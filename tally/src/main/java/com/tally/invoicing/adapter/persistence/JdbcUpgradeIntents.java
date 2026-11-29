@@ -43,27 +43,57 @@ class JdbcUpgradeIntents implements UpgradeIntents {
                     zero ? null : tax.description(), intent.creditCapMinor());
             return true;
         } catch (DuplicateKeyException e) {
-            String constraint = null;
-            for (Throwable t = e; t != null; t = t.getCause()) {
-                if (!"org.postgresql.util.PSQLException".equals(t.getClass().getName())) {
-                    continue;
-                }
-                try {
-                    Object serverError = t.getClass().getMethod("getServerErrorMessage").invoke(t);
-                    if (serverError == null) {
-                        break;
-                    }
-                    constraint = (String) serverError.getClass().getMethod("getConstraint").invoke(serverError);
-                    break;
-                } catch (ReflectiveOperationException ignored) {
-                    break;
-                }
-            }
+            String constraint = constraintName(e);
             if ("upgrade_intent_pkey".equals(constraint) || "upgrade_intent_one_open_per_period_invoice".equals(constraint)) {
                 return false;
             }
             throw e;
         }
+    }
+
+    @Override
+    public boolean reopenDeclined(String paymentReference) {
+        try {
+            int rows = jdbc.update("""
+                    UPDATE invoicing.upgrade_intent i SET closed_at = NULL, closed_reason = NULL
+                    WHERE i.payment_reference = ? AND i.completed_at IS NULL AND i.closed_reason = 'DECLINED'
+                      AND NOT EXISTS (SELECT 1 FROM invoicing.upgrade_intent o WHERE o.period_invoice_id = i.period_invoice_id
+                                      AND o.completed_at IS NULL AND o.closed_at IS NULL)
+                    """, paymentReference);
+            return rows == 1;
+        } catch (DuplicateKeyException e) {
+            // A concurrent insert can still hit the index; the listener's transaction fails and resubmission retries it (ADR-016).
+            if ("upgrade_intent_one_open_per_period_invoice".equals(constraintName(e))) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public void markDeclinedRefundDue(String paymentReference, Instant closedAt) {
+        jdbc.update("""
+                UPDATE invoicing.upgrade_intent SET closed_at = ?, closed_reason = 'REFUND_DUE'
+                WHERE payment_reference = ? AND completed_at IS NULL AND closed_reason = 'DECLINED'
+                """, closedAt.atOffset(ZoneOffset.UTC), paymentReference);
+    }
+
+    private static String constraintName(DuplicateKeyException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (!"org.postgresql.util.PSQLException".equals(t.getClass().getName())) {
+                continue;
+            }
+            try {
+                Object serverError = t.getClass().getMethod("getServerErrorMessage").invoke(t);
+                if (serverError == null) {
+                    break;
+                }
+                return (String) serverError.getClass().getMethod("getConstraint").invoke(serverError);
+            } catch (ReflectiveOperationException ignored) {
+                break;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -105,6 +135,15 @@ class JdbcUpgradeIntents implements UpgradeIntents {
                 UPDATE invoicing.upgrade_intent SET completed_at = ?
                 WHERE payment_reference = ? AND completed_at IS NULL
                 """, completedAt.atOffset(ZoneOffset.UTC), paymentReference);
+    }
+
+    @Override
+    public long refundsDue() {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM invoicing.upgrade_intent
+                WHERE closed_reason = 'REFUND_DUE' AND refund_recorded_at IS NULL
+                """, Long.class);
+        return count == null ? 0 : count;
     }
 
     private UpgradeIntent mapRow(ResultSet rs, int rowNum) throws SQLException {

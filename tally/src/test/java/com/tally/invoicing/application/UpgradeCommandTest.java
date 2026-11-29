@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.Test;
 
@@ -120,12 +121,17 @@ class UpgradeCommandTest {
     static final class FakeAccounts implements AccountApi {
         private final UUID accountId;
         private final Optional<String> token;
+        private final String country;
 
-        FakeAccounts(UUID accountId, Optional<String> token) { this.accountId = accountId; this.token = token; }
+        FakeAccounts(UUID accountId, Optional<String> token) { this(accountId, token, "AE"); }
+
+        FakeAccounts(UUID accountId, Optional<String> token, String country) {
+            this.accountId = accountId; this.token = token; this.country = country;
+        }
 
         @Override
         public Optional<AccountView> get(UUID accountId) {
-            return Optional.of(new AccountView(accountId, Currency.getInstance("AED"), ZoneId.of("UTC"), "AE", token, Standing.GOOD, OptionalInt.empty()));
+            return Optional.of(new AccountView(accountId, Currency.getInstance("AED"), ZoneId.of("UTC"), country, token, Standing.GOOD, OptionalInt.empty()));
         }
 
         @Override public void recordPaymentToken(UUID accountId, String paymentToken) {}
@@ -178,6 +184,33 @@ class UpgradeCommandTest {
         boolean hideOpenOnce = false;
 
         @Override
+        public boolean reopenDeclined(String paymentReference) {
+            UpgradeIntent intent = byReference.get(paymentReference);
+            if (intent == null || intent.completed() || !intent.closed()
+                    || intent.closure() != UpgradeIntent.Closure.DECLINED) {
+                return false;
+            }
+            boolean anotherOpen = byReference.values().stream()
+                    .anyMatch(i -> i.open() && i.periodInvoiceId().equals(intent.periodInvoiceId()));
+            if (anotherOpen) {
+                return false;
+            }
+            byReference.put(paymentReference, UpgradeIntent.place(intent.paymentReference(),
+                    intent.subscriptionId(), intent.accountId(), intent.newPlanId(), intent.newOfferVersion(),
+                    intent.periodInvoiceId(), intent.quote()));
+            return true;
+        }
+
+        @Override
+        public void markDeclinedRefundDue(String paymentReference, Instant closedAt) {
+            UpgradeIntent intent = byReference.get(paymentReference);
+            if (intent != null && !intent.completed() && intent.closed()
+                    && intent.closure() == UpgradeIntent.Closure.DECLINED) {
+                byReference.put(paymentReference, intent.closed(UpgradeIntent.Closure.REFUND_DUE, closedAt));
+            }
+        }
+
+        @Override
         public boolean place(UpgradeIntent intent) {
             if (byReference.containsKey(intent.paymentReference())) {
                 return false;
@@ -221,6 +254,13 @@ class UpgradeCommandTest {
             return byReference.values().stream()
                     .filter(i -> i.open() && periodInvoiceId.equals(i.periodInvoiceId()))
                     .findFirst();
+        }
+
+        @Override
+        public long refundsDue() {
+            return byReference.values().stream()
+                    .filter(i -> i.closed() && i.closure() == UpgradeIntent.Closure.REFUND_DUE)
+                    .count();
         }
     }
 
@@ -371,6 +411,31 @@ class UpgradeCommandTest {
 
         assertThat(payments.calls).isEmpty();
         assertThat(intents.byReference).isEmpty();
+    }
+
+    @Test
+    void anAccountWithoutCountryIsRefusedBeforeAnythingIsCharged() {
+        UUID accountId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        Invoice periodInvoice = paidPeriodInvoice(accountId, subscriptionId);
+        FakeInvoices invoices = new FakeInvoices();
+        invoices.add(periodInvoice);
+        FakePayments payments = new FakePayments();
+        FakeUpgradeIntents intents = new FakeUpgradeIntents();
+        PriceQuote quote = goldenQuoteWithLines(subscriptionId);
+        AtomicInteger taxCalls = new AtomicInteger();
+
+        assertThatThrownBy(() -> upgradeService(new StubSubscriptionApi(Optional.of(snapshot(subscriptionId, accountId, true))),
+                invoices, new FakeAccounts(accountId, Optional.of("tok_123"), null), new FakeOffers(OptionalInt.of(2)), new FakePricing(quote), payments,
+                intents, new FakeCreditNotes(), new FakeEvents(),
+                request -> { taxCalls.incrementAndGet(); return TaxQuote.zero(); })
+                .upgrade(subscriptionId, "PRO"))
+                .isInstanceOf(TaxUnavailableException.class)
+                .hasMessageContaining("Account " + accountId + " has no country");
+
+        assertThat(payments.calls).isEmpty();
+        assertThat(intents.byReference).isEmpty();
+        assertThat(taxCalls.get()).isZero();
     }
 
     @Test

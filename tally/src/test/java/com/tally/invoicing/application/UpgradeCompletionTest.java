@@ -370,4 +370,147 @@ class UpgradeCompletionTest {
         assertThat(intents.byReference.get(reference).closedAt()).isEqualTo(NOW);
         assertThat(intents.byReference.get(reference).completed()).isFalse();
     }
+
+    @Test
+    void aLateSuccessOnADeclinedIntentCompletesTheUpgrade() {
+        UUID accountId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        Invoice periodInvoice = paidPeriodInvoice(accountId, subscriptionId);
+        FakeInvoices invoices = new FakeInvoices();
+        invoices.add(periodInvoice);
+        FakeUpgradeIntents intents = new FakeUpgradeIntents();
+        FakeCreditNotes credits = new FakeCreditNotes();
+        FakeEvents events = new FakeEvents();
+        FakePayments payments = new FakePayments();
+        RecordingSubscriptions subscriptions = new RecordingSubscriptions(
+                UpgradeCommandTest.snapshot(subscriptionId, accountId, true));
+        PriceQuote quote = goldenQuote(subscriptionId);
+        String reference = "INV-" + Invoice.idOfAdjustment(periodInvoice.id(), 1);
+        intents.place(UpgradeIntent.place(reference, subscriptionId, accountId, "PRO", 2, periodInvoice.id(), quote)
+                .closed(UpgradeIntent.Closure.DECLINED, NOW));
+
+        UpgradeCommandTest.upgradeService(subscriptions, invoices,
+                new FakeAccounts(accountId, Optional.of("tok_123")), new FakeOffers(OptionalInt.of(2)),
+                new FakePricing(quote), payments, intents, credits, events)
+                .completeAfterCharge(reference);
+
+        assertThat(subscriptions.changePlanCalls).containsExactly("PRO:2");
+        assertThat(invoices.find(Invoice.idOfAdjustment(periodInvoice.id(), 1))).isPresent();
+        UUID creditNoteId = CreditNote.idOfUpgradeCredit(periodInvoice.id(), 1);
+        assertThat(credits.find(creditNoteId)).isPresent();
+        assertThat(credits.find(creditNoteId).orElseThrow().amount()).isEqualTo(CREDIT);
+        UpgradeIntent intent = intents.byReference.get(reference);
+        assertThat(intent.completed()).isTrue();
+        assertThat(intent.closed()).isFalse();
+        assertThat(intent.completedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void aLateSuccessAfterARetrySucceededIsDueForRefund() {
+        UUID accountId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        Invoice periodInvoice = paidPeriodInvoice(accountId, subscriptionId);
+        Invoice adjustment = Invoice.issueAdjustment(periodInvoice, 1, "PRO",
+                List.of(InvoiceLine.of("Premium remaining", CHARGE)),
+                new PricingReason("PRO", 2, "proration", Map.of()), NOW, NOW);
+        adjustment.paid(NOW);
+        FakeInvoices invoices = new FakeInvoices();
+        invoices.add(periodInvoice);
+        invoices.add(adjustment);
+        FakeUpgradeIntents intents = new FakeUpgradeIntents();
+        FakeCreditNotes credits = new FakeCreditNotes();
+        FakeEvents events = new FakeEvents();
+        FakePayments payments = new FakePayments();
+        RecordingSubscriptions subscriptions = new RecordingSubscriptions(
+                new SubscriptionSnapshot(subscriptionId, accountId, "PRO", 2, true, PERIOD, PERIOD_START, PERIOD_END));
+        PriceQuote quote = goldenQuote(subscriptionId);
+        String firstReference = "INV-" + Invoice.idOfAdjustment(periodInvoice.id(), 1);
+        intents.place(UpgradeIntent.place(firstReference, subscriptionId, accountId, "PRO", 2, periodInvoice.id(), quote)
+                .closed(UpgradeIntent.Closure.DECLINED, NOW));
+
+        UpgradeCommandTest.upgradeService(subscriptions, invoices,
+                new FakeAccounts(accountId, Optional.of("tok_123")), new FakeOffers(OptionalInt.of(2)),
+                new FakePricing(quote), payments, intents, credits, events)
+                .completeAfterCharge(firstReference);
+
+        assertThat(subscriptions.changePlanCalls).isEmpty();
+        assertThat(credits.addCalls).isZero();
+        assertThat(events.published).isEmpty();
+        assertThat(invoices.addIfAbsentCalls).isZero();
+        UpgradeIntent intent = intents.byReference.get(firstReference);
+        assertThat(intent.closed()).isTrue();
+        assertThat(intent.closure()).isEqualTo(UpgradeIntent.Closure.REFUND_DUE);
+        assertThat(intent.completed()).isFalse();
+    }
+
+    @Test
+    void aLateSuccessWhileARetryIsOpenIsDueForRefund() {
+        UUID accountId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        Invoice periodInvoice = paidPeriodInvoice(accountId, subscriptionId);
+        FakeInvoices invoices = new FakeInvoices();
+        invoices.add(periodInvoice);
+        FakeUpgradeIntents intents = new FakeUpgradeIntents();
+        FakeCreditNotes credits = new FakeCreditNotes();
+        FakeEvents events = new FakeEvents();
+        FakePayments payments = new FakePayments();
+        RecordingSubscriptions subscriptions = new RecordingSubscriptions(
+                UpgradeCommandTest.snapshot(subscriptionId, accountId, true));
+        PriceQuote quote = goldenQuote(subscriptionId);
+        String firstReference = "INV-" + Invoice.idOfAdjustment(periodInvoice.id(), 1);
+        String retryReference = firstReference + "-retry-2";
+        intents.place(UpgradeIntent.place(firstReference, subscriptionId, accountId, "PRO", 2, periodInvoice.id(), quote)
+                .closed(UpgradeIntent.Closure.DECLINED, NOW));
+        intents.place(UpgradeIntent.place(retryReference, subscriptionId, accountId, "PRO", 2, periodInvoice.id(), quote));
+
+        UpgradeCommandTest.upgradeService(subscriptions, invoices,
+                new FakeAccounts(accountId, Optional.of("tok_123")), new FakeOffers(OptionalInt.of(2)),
+                new FakePricing(quote), payments, intents, credits, events)
+                .completeAfterCharge(firstReference);
+
+        assertThat(subscriptions.changePlanCalls).isEmpty();
+        assertThat(credits.addCalls).isZero();
+        assertThat(events.published).isEmpty();
+        assertThat(invoices.addIfAbsentCalls).isZero();
+        UpgradeIntent first = intents.byReference.get(firstReference);
+        assertThat(first.closed()).isTrue();
+        assertThat(first.closure()).isEqualTo(UpgradeIntent.Closure.REFUND_DUE);
+        assertThat(first.completed()).isFalse();
+        UpgradeIntent retry = intents.byReference.get(retryReference);
+        assertThat(retry.open()).isTrue();
+    }
+
+    @Test
+    void aLateSuccessForAnEndedPeriodIsDueForRefund() {
+        UUID accountId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        Invoice periodInvoice = paidPeriodInvoice(accountId, subscriptionId);
+        FakeInvoices invoices = new FakeInvoices();
+        invoices.add(periodInvoice);
+        FakeUpgradeIntents intents = new FakeUpgradeIntents();
+        FakeCreditNotes credits = new FakeCreditNotes();
+        FakeEvents events = new FakeEvents();
+        FakePayments payments = new FakePayments();
+        // The period the intent priced has ended: the subscription is now in a later one.
+        RecordingSubscriptions subscriptions = new RecordingSubscriptions(
+                new SubscriptionSnapshot(subscriptionId, accountId, "BASIC", 1, true, 2,
+                        LocalDate.parse("2026-02-01"), LocalDate.parse("2026-03-01")));
+        PriceQuote quote = goldenQuote(subscriptionId);
+        String reference = "INV-" + Invoice.idOfAdjustment(periodInvoice.id(), 1);
+        intents.place(UpgradeIntent.place(reference, subscriptionId, accountId, "PRO", 2, periodInvoice.id(), quote)
+                .closed(UpgradeIntent.Closure.DECLINED, NOW));
+
+        UpgradeCommandTest.upgradeService(subscriptions, invoices,
+                new FakeAccounts(accountId, Optional.of("tok_123")), new FakeOffers(OptionalInt.of(2)),
+                new FakePricing(quote), payments, intents, credits, events)
+                .completeAfterCharge(reference);
+
+        assertThat(subscriptions.changePlanCalls).isEmpty();
+        assertThat(credits.addCalls).isZero();
+        assertThat(events.published).isEmpty();
+        UpgradeIntent intent = intents.byReference.get(reference);
+        assertThat(intent.closed()).isTrue();
+        assertThat(intent.closure()).isEqualTo(UpgradeIntent.Closure.REFUND_DUE);
+    }
 }
+

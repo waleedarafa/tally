@@ -208,6 +208,16 @@ groups:
           summary: The provider reported a charge as declined that it had made; Tally corrected it.
           runbook_url: https://github.com/waleedarafa/tally/blob/main/docs/runbooks/provider-false-decline.md
 
+      # ADR-062: an upgrade charge is due for a refund. The gauge is read from the database: max, not sum.
+      - alert: UpgradeRefundDue
+        expr: max(tally_invoicing_upgrade_refunds_due) > 0
+        labels:
+          severity: ticket
+          driver: D2
+        annotations:
+          summary: An upgrade charge is due for a refund; a person must refund it in the provider's dashboard and record it.
+          runbook_url: https://github.com/waleedarafa/tally/blob/main/docs/runbooks/upgrade-refund-due.md
+
       # D14 and proposed 021: Tally's payments and the provider's settlement batches disagree. The gauge is read from
       # the database, so every instance exports the same value: max, not sum.
       - alert: SettlementMismatch
