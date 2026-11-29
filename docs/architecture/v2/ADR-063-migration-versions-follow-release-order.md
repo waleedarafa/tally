@@ -1,6 +1,6 @@
 # ADR-063. Migration versions follow the order of the releases
 
-**Status:** Accepted, 29 November 2026 (found while fixing review 2 of #95; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 29 November 2026 (found while fixing review 2 of #95).
 
 ## Context
 
