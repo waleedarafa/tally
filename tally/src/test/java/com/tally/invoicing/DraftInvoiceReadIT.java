@@ -28,8 +28,7 @@ class DraftInvoiceReadIT extends AbstractIntegrationTest {
     @Transactional
     @Test
     void invoicesWithStatusesOfTheNextReleaseReadWithoutThrowing() {
-        jdbc.execute("ALTER TABLE invoicing.invoice DROP CONSTRAINT invoice_status_check");
-        jdbc.execute("ALTER TABLE invoicing.invoice ALTER COLUMN issued_at DROP NOT NULL");
+        jdbc.execute("ALTER TABLE invoicing.invoice DROP CONSTRAINT invoice_status_check_v57");
 
         UUID account = UUID.randomUUID();
         jdbc.update("INSERT INTO invoicing.invoice (id, account_id, subscription_id, plan_id, status,"

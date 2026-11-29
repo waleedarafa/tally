@@ -307,9 +307,9 @@ class UpgradeIT extends AbstractProviderIntegrationTest {
                 "SELECT completed_at IS NOT NULL FROM invoicing.upgrade_intent WHERE payment_reference = ?",
                 Boolean.class, reference)).isFalse();
 
-        await().atMost(Duration.ofSeconds(15)).until(() -> jdbc.queryForObject(
+        await().atMost(Duration.ofSeconds(15)).until(() -> "DECLINED".equals(jdbc.queryForObject(
                 "SELECT closed_reason FROM invoicing.upgrade_intent WHERE payment_reference = ?",
-                String.class, reference).equals("DECLINED"));
+                String.class, reference)));
     }
 
     @Test
