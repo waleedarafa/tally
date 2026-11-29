@@ -1,6 +1,6 @@
 # ADR-057. An upgrade intent closes when it cannot complete, and a new attempt charges a fresh reference
 
-**Status:** Accepted, 28 November 2026 (review of #95, findings 1, 3 and 4; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 28 November 2026 (review of #95, findings 1, 3 and 4).
 
 ## Context
 
