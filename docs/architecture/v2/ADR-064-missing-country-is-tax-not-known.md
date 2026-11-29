@@ -1,6 +1,6 @@
 # ADR-064. Release 2 treats a missing account country as tax not known
 
-**Status:** Accepted, 29 November 2026 (review of #99, finding on release 2; pointer on #96; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 29 November 2026 (review of #99, finding on release 2; pointer on #96).
 
 ## Context
 
