@@ -31,7 +31,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Retries an invoice that could not be taxed (ADR-050). One item per invoice, on a dedicated money queue.
  * Tax is asked outside any transaction; only the transition and the events are transactional. Still ineligible
- * when the invoice is gone or no longer DRAFT: a retry changes nothing twice.
+ * when the invoice is gone or no longer DRAFT: a retry changes nothing twice. An invoice whose account has no
+ * country stays DRAFT and is retried, like a tax outage (ADR-064).
  */
 @Component
 class TaxQuoteWorker implements QueueHandler {
@@ -77,6 +78,10 @@ class TaxQuoteWorker implements QueueHandler {
         }
         Invoice draft = existing.get();
         AccountView account = accounts.get(draft.accountId()).orElseThrow();
+        if (account.country() == null) {
+            log.info("Account {} has no country; invoice {} stays DRAFT (ADR-064)", account.id(), draft.id());
+            return Outcome.retryAt(clock.instant().plus(properties.retryDelay()));
+        }
         LocalDate taxPointDate = draft.billedFor() != null ? LocalDate.ofInstant(draft.billedFor(), account.timeZone())
                 : draft.periodStart();
         TaxRequest request = new TaxRequest(account.country(), draft.amount().currency(), draft.amount(), taxPointDate);
