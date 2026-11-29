@@ -1,6 +1,6 @@
 # ADR-062. A refund that is due is counted, alerts, and is recorded once made
 
-**Status:** Accepted, 29 November 2026 (review 2 of #95, gap "nothing reports a refund that is due"; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 29 November 2026 (review 2 of #95, gap "nothing reports a refund that is due").
 
 ## Context
 

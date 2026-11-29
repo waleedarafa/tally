@@ -1,6 +1,6 @@
 # ADR-061. A success that arrives after an upgrade's decline completes the upgrade, or is due for a refund
 
-**Status:** Accepted, 29 November 2026 (review 2 of #95, D2; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-29), 29 November 2026 (review 2 of #95, D2).
 
 ## Context
 
