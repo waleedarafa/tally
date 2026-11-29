@@ -99,13 +99,18 @@ class InvoicingListeners {
 
     @ApplicationModuleListener
     void on(PaymentSucceeded succeeded) {
+        // An upgrade's adjustment invoice is issued already paid and shares the first attempt's reference,
+        // so the intent decides (ADR-061).
+        if (upgrades.completeAfterCharge(succeeded.reference())) {
+            return;
+        }
         invoices.forPaymentReference(succeeded.reference()).ifPresentOrElse(invoice -> {
             if (invoice.paid(clock.instant())) {
                 invoices.update(invoice);
                 events.publishEvent(new InvoicePaid(UUID.randomUUID(), clock.instant(), invoice.accountId(),
                         invoice.id(), invoice.paymentReference(), invoice.version()));
             }
-        }, () -> upgrades.completeAfterCharge(succeeded.reference()));
+        }, () -> unknownReference(succeeded.reference()));
     }
 
     @ApplicationModuleListener

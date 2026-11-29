@@ -43,7 +43,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Charges a mid-period plan change and, after that charge succeeds, issues the credit note and
  * adjustment and moves the subscription onto the new plan (ADR-041, ADR-042). {@link #upgrade} calls
  * Payment, so it runs outside a transaction (CLAUDE.md rule 6). {@link #completeAfterCharge} is
- * transactional, forward-only, and idempotent (ADR-041).
+ * transactional, forward-only, and idempotent (ADR-041); a success that arrives after the decline
+ * closed the intent completes the upgrade or is due for a refund (ADR-061).
  */
 @Service
 class UpgradeService {
@@ -164,7 +165,8 @@ class UpgradeService {
     /**
      * Finishes an upgrade after its charge has succeeded: issues the credit note and the already-paid
      * adjustment, changes the plan, and marks the intent completed. A second call with the same
-     * reference changes nothing twice.
+     * reference changes nothing twice. A success arriving after the decline closed the intent is a
+     * late success (ADR-061): it completes the upgrade, or is due for a refund.
      *
      * @return whether an intent for this reference was found
      */
@@ -172,14 +174,42 @@ class UpgradeService {
     boolean completeAfterCharge(String paymentReference) {
         Optional<UpgradeIntent> found = intents.forReference(paymentReference);
         if (found.isEmpty()) {
-            log.warn("Payment result for unknown reference {} ignored", paymentReference);
             return false;
         }
         UpgradeIntent intent = found.get();
-        if (intent.completed() || intent.closed()) {
+        if (intent.completed()) {
+            return true;
+        }
+        if (intent.closed() && intent.closure() == UpgradeIntent.Closure.REFUND_DUE) {
             return true;
         }
         Instant now = clock.instant();
+        if (intent.closed()) {
+            // A late success on a declined intent (ADR-061).
+            Invoice periodInvoice = invoices.find(intent.periodInvoiceId()).orElseThrow(() ->
+                    new IllegalStateException("Period invoice " + intent.periodInvoiceId() + " is missing for upgrade "
+                            + paymentReference));
+            int sequence = sequenceOf(periodInvoice, paymentReference);
+            if (refundDue(periodInvoice, sequence, intent)) {
+                intents.markDeclinedRefundDue(paymentReference, now);
+                log.error("Upgrade {} was reported declined and then charged; the charge is due for a refund (ADR-061)",
+                        paymentReference);
+                return true;
+            }
+            if (!intents.reopenDeclined(paymentReference)) {
+                Optional<UpgradeIntent> reRead = intents.forReference(paymentReference);
+                if (reRead.isPresent() && reRead.get().closed()
+                        && reRead.get().closure() == UpgradeIntent.Closure.DECLINED) {
+                    intents.markDeclinedRefundDue(paymentReference, now);
+                    log.error("Upgrade {} was reported declined and then charged; the charge is due for a refund (ADR-061)",
+                            paymentReference);
+                    return true;
+                }
+                if (reRead.isEmpty() || !reRead.get().open()) {
+                    return true;
+                }
+            }
+        }
         Invoice periodInvoice = invoices.find(intent.periodInvoiceId()).orElseThrow(() ->
                 new IllegalStateException("Period invoice " + intent.periodInvoiceId() + " is missing for upgrade "
                         + paymentReference));
@@ -194,6 +224,21 @@ class UpgradeService {
         issueCreditNote(intent, periodInvoice, sequence, adjustment.id(), now);
         intents.markCompleted(paymentReference, now);
         return true;
+    }
+
+    /**
+     * Whether a late success on a declined intent is due for a refund (ADR-061): another charge already
+     * covers the same change (the adjustment of the same sequence exists), or the change no longer applies
+     * (the subscription is absent or is in a later period than the one the intent priced).
+     */
+    private boolean refundDue(Invoice periodInvoice, int sequence, UpgradeIntent intent) {
+        if (invoices.find(Invoice.idOfAdjustment(periodInvoice.id(), sequence)).isPresent()) {
+            return true;
+        }
+        Optional<SubscriptionSnapshot> subscription = subscriptions.get(intent.subscriptionId());
+        return subscription.isEmpty()
+                || !Invoice.idOf(subscription.get().id(), subscription.get().periodNumber())
+                        .equals(intent.periodInvoiceId());
     }
 
     /**
