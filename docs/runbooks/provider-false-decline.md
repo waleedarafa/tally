@@ -29,7 +29,8 @@ The corrected attempt is SUCCEEDED with the provider's `charge_id`. No later att
 
 1. For each reference, check the provider's dashboard: one charge, for the attempt Tally now shows as SUCCEEDED.
 2. Check the customer's account standing: a decline may have opened a collection case. It closes when Payment reports the success; check it did.
-3. Report the false declines to the provider, with the references and times. Repeated ones are a provider defect.
+3. If the reference is an upgrade's (`INV-<adjustment id>` or `INV-<adjustment id>-retry-<n>`), Tally completed the upgrade or flagged the charge for a refund (ADR-061). A refund due raises `UpgradeRefundDue`; follow `upgrade-refund-due.md`.
+4. Report the false declines to the provider, with the references and times. Repeated ones are a provider defect.
 
 ## Never
 
