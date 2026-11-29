@@ -505,6 +505,33 @@ tests:
   - eval_time: 5m
     alertname: ProviderFalseDecline
     exp_alerts: []
+- name: UpgradeRefundDue fires when a refund is due
+  interval: 30s
+  input_series:
+  - series: tally_invoicing_upgrade_refunds_due{instance="a"}
+    values: 0 1x5
+  alert_rule_test:
+  - eval_time: 0s
+    alertname: UpgradeRefundDue
+    exp_alerts: []
+  - eval_time: 30s
+    alertname: UpgradeRefundDue
+    exp_alerts:
+    - exp_labels:
+        severity: ticket
+        driver: D2
+      exp_annotations:
+        summary: An upgrade charge is due for a refund; a person must refund it in the provider's dashboard and record it.
+        runbook_url: https://github.com/waleedarafa/tally/blob/main/docs/runbooks/upgrade-refund-due.md
+- name: UpgradeRefundDue stays quiet with none due
+  interval: 30s
+  input_series:
+  - series: tally_invoicing_upgrade_refunds_due{instance="a"}
+    values: '0x10'
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: UpgradeRefundDue
+    exp_alerts: []
 - name: InvariantViolated fires on the first violation
   interval: 30s
   input_series:
