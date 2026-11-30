@@ -1,6 +1,6 @@
 # ADR-046. An account may have several live subscriptions
 
-**Status:** Accepted, 24 November 2026 (WAR-64; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 24 November 2026 (WAR-64).
 
 ## Context
 

@@ -70,14 +70,14 @@ The slice ran no spikes. Two checks against libraries came up in the reviews:
 |---|---|---|---|
 | 1 | **ADR-058's three releases were merged one after another, with no deploy between them.** Release 1's and release 2's rolling-deploy guarantees have never been run against a previous release | Nothing is deployed. The tags `release-1`, `release-2` and `release-3` mark each release's last commit, so one can be deployed and tested against the next later | 29 November |
 | 2 | **An applied migration was edited again:** V61 was renamed V53_1, so that each release's migrations sit above the previous release's (ADR-063) | Flyway refuses an out-of-order version. This goes beyond ADR-058's exception, which named only V52, V55 and V57. The user confirmed ADR-063 on 29 November | #98 (310dc58) |
-| 3 | **The module graph was widened:** a new module `flags` (`shared, platform`), and `offers → flags` (ADR-048) | Flags are evaluated by Offers and Pricing. CLAUDE.md rule 1 and FR-040 ask for approval first. ADR-048 is marked "taken by delegation", and no confirmation by the user is recorded (§4.3, 1) | #95 |
+| 3 | **The module graph was widened:** a new module `flags` (`shared, platform`), and `offers → flags` (ADR-048) | Flags are evaluated by Offers and Pricing. CLAUDE.md rule 1 and FR-040 ask for approval first. ADR-048 was "taken by delegation" when it was built; the user confirmed it on 30 November 2026 (§4.3, 1) | #95 |
 | 4 | **Partner notices take no `Idempotency-Key`**, an exception to CLAUDE.md rule 13 (ADR-059) | The partner's sequence makes a repeat harmless. The user confirmed ADR-059 on 29 November | #97 |
-| 5 | The first back-office endpoint chose staff authorisation: one scope, `billing:admin` (ADR-053) | ADR-032 left staff roles "to the first back-office endpoint". ADR-053 is marked "taken by delegation" (§4.3, 1) | #97 |
+| 5 | The first back-office endpoint chose staff authorisation: one scope, `billing:admin` (ADR-053) | ADR-032 left staff roles "to the first back-office endpoint". The user confirmed ADR-053 on 30 November 2026 (§4.3, 1) | #97 |
 | 6 | The tax service's answer is not stored, so an invoice records only the rate it applied | ADR-050 rejects issuing with a cached or last-known rate | #96 |
 
 ### 3.2 Where the code disagrees with the design, and what was done
 
-- **design.md §3 (the dependency graph) and CLAUDE.md rule 1 (the list of modules) do not name `flags`.** The pinned graph (`module-dependencies.txt`) has it. Not changed here: it waits for the user's approval of ADR-048 (§4.3, 1).
+- **design.md §3 (the dependency graph) and CLAUDE.md rule 1 (the list of modules) did not name `flags`**, though the pinned graph (`module-dependencies.txt`) had it. They name it since the user confirmed ADR-048 on 30 November 2026.
 - **README row 040's checks say "open question 1 is formally still open".** ADR-054 closed it on 27 November.
 - **ADR-058 and README row 064 name tests that release 3 deleted** (`AccountWithoutCountryIT`, `AccountWithoutCountryInvoiceIT`). They existed and passed at `release-2` (§6).
 
@@ -127,12 +127,12 @@ All were found in review and fixed before merge. Each fix has a test.
 
 None are proposed. Every record from ADR-040 to ADR-065 is in the decisions table. Their status lines differ:
 - ADR-040 to 045 say only "Accepted".
-- ADR-054 to 065 say "confirmed by Waleed Arafa". ADR-058 says "Waleed Arafa, option A", the user's own choice of an option.
-- ADR-046 to 053 say "taken by delegation", with no confirmation recorded (§4.3, 1).
+- ADR-046 to 065 say "confirmed by Waleed Arafa". ADR-058 says "Waleed Arafa, option A", the user's own choice of an option.
+- ADR-046 to 053 said "taken by delegation" until the user confirmed them on 30 November 2026 (§4.3, 1).
 
 ### 4.3 Suggested decisions
 
-1. **Confirm or revisit ADR-046 to ADR-053**, all "taken by delegation":
+1. **Confirm or revisit ADR-046 to ADR-053**, all "taken by delegation". **Done: the user confirmed all eight on 30 November 2026 (#100):**
    - 046: several live subscriptions;
    - 047: dated offer versions;
    - 048: the `flags` module, which widens the module graph and needs approval under rule 1;
@@ -142,7 +142,7 @@ None are proposed. Every record from ADR-040 to ADR-065 is in the decisions tabl
    - 052: the stuck-tax alert;
    - 053: the flags admin API and the `billing:admin` scope.
 
-   Once 048 is confirmed, design.md §3 and CLAUDE.md rule 1 should name `flags`.
+   design.md §3 and CLAUDE.md rule 1 now name `flags`.
 2. **A refund command in Payment**, so that a refund due is made and recorded by Tally (§4.1).
 3. **An account endpoint to record a missing country**, for the staff, or a decision that the runbook's SQL is enough.
 4. **An actor on flag changes** (ADR-053's follow-up).
@@ -172,20 +172,20 @@ The audit compares each record's "Checked by" column in `docs/architecture/v2/RE
 | ADR-009 (expand and contract) | — | ADR-058's three releases; `DraftInvoiceReadIT`, `InvoiceStatusConverterTest`, `AccountCountryGuardIT` | **Never run against a previous release** (§3.1, 1). ADR-063 renamed an applied migration |
 | ADR-016 (envelope; add-only; UNKNOWN) | — | `CreditNoteIssued` pinned; `InvoiceStatus` UNKNOWN read by a converter; `ZeroTotalDraftIT` (versions 1 and 2) | None |
 | ADR-019, ADR-027 (idempotency) | AT-13; `SignUpRecoveryIT`; `ContractIT` | Flags admin operations take an `Idempotency-Key`, with a country normalised before the fingerprint; ADR-045's sign-up identity (`SubscriptionApiIT`) | Partner notices are exempt (ADR-059, confirmed) |
-| ADR-032 (authentication; staff roles later) | — | `/v1/admin/**` requires `SCOPE_billing:admin` (`FlagsAdminApiIT`) | The staff role is chosen by ADR-053, "taken by delegation" |
+| ADR-032 (authentication; staff roles later) | — | `/v1/admin/**` requires `SCOPE_billing:admin` (`FlagsAdminApiIT`) | None. The staff role is ADR-053's, confirmed by the user |
 | ADR-033 and ADR-034 (the access feed and its contract) | — | `contracts/access-facts/v1/` unchanged; partner bundles arrive at Access by another path (ADR-056) | None |
 | ADR-040 | `UpgradeIT` | Exists | **Row says "open question 1 is formally still open"; ADR-054 closed it** |
 | ADR-041, 042, 044 | `UpgradeIT` | Exists | None |
 | ADR-043 | "WAR-64" | `FirstPeriodTest`, `PeriodPriceTest` exist | **The column names a ticket, not a test** |
 | ADR-045 | `SubscriptionApiIT` | Exists | None |
-| ADR-046 | `SignUpApiIT`, `SubscriptionApiIT`, `InvoiceAdjustmentIT` | Exist | "Taken by delegation" |
-| ADR-047 | `OfferTest`, `OffersApiIT` | Exist | "Taken by delegation" |
-| ADR-048 | `FlagTest` | Exists; the pinned graph has `flags` | "Taken by delegation". **design.md §3 and CLAUDE.md rule 1 do not name `flags`** |
-| ADR-049 | `FlagPersistenceIT` | Exists | "Taken by delegation" |
-| ADR-050 | `InvoiceTest`, `AclTaxRatesTest`, `TaxQuoteFlowTest`, `TaxInvoiceIT`, `TaxOutageIT`, `ZeroTotalDraftIT` | Exist | "Taken by delegation". D12 not shown end to end (§4.1) |
-| ADR-051 | `UpgradeIntentTaxTest`, `UpgradeTaxIT` | Exist | "Taken by delegation" |
-| ADR-052 | `HealthMetricsIT`, `tally.rules.test.yml`, `F14AlertRulesAgreeIT` | Exist; also `TaxQuoteStuckIT` | "Taken by delegation" |
-| ADR-053 | `FlagsAdminServiceTest`, `FlagsAdminApiIT`, `ContractIT` | Exist | "Taken by delegation" |
+| ADR-046 | `SignUpApiIT`, `SubscriptionApiIT`, `InvoiceAdjustmentIT` | Exist | None (confirmed 30 November 2026) |
+| ADR-047 | `OfferTest`, `OffersApiIT` | Exist | None (confirmed 30 November 2026) |
+| ADR-048 | `FlagTest` | Exists; the pinned graph has `flags` | None. design.md §3 and CLAUDE.md rule 1 name `flags` since the confirmation |
+| ADR-049 | `FlagPersistenceIT` | Exists | None (confirmed 30 November 2026) |
+| ADR-050 | `InvoiceTest`, `AclTaxRatesTest`, `TaxQuoteFlowTest`, `TaxInvoiceIT`, `TaxOutageIT`, `ZeroTotalDraftIT` | Exist | D12 not shown end to end (§4.1) |
+| ADR-051 | `UpgradeIntentTaxTest`, `UpgradeTaxIT` | Exist | None (confirmed 30 November 2026) |
+| ADR-052 | `HealthMetricsIT`, `tally.rules.test.yml`, `F14AlertRulesAgreeIT` | Exist; also `TaxQuoteStuckIT` | None (confirmed 30 November 2026) |
+| ADR-053 | `FlagsAdminServiceTest`, `FlagsAdminApiIT`, `ContractIT` | Exist | None (confirmed 30 November 2026) |
 | ADR-054 | `DocumentIdentityTest`, `UpgradeIT` | Exist | None |
 | ADR-055 | `FlagsAdminScreenIT`, `FlagsAdminApiIT` | Exist | None |
 | ADR-056 | `PartnerNoticeTranslatorTest`, `PartnerNoticeEndpointIT`, `AccessContractIT` | Exist; also `PartnerBundleIT`, `AccessRulesBundleTest` | None |

@@ -1,6 +1,6 @@
 # ADR-048. Flags live in their own billing module
 
-**Status:** Accepted, 24 November 2026 (WAR-66; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 24 November 2026 (WAR-66).
 
 ## Context
 

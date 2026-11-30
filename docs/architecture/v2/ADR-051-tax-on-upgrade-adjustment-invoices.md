@@ -1,6 +1,6 @@
 # ADR-051. Tax on upgrade adjustment invoices; the credit is tax-inclusive
 
-**Status:** Accepted, 26 November 2026 (WAR-67 follow-up; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 26 November 2026 (WAR-67 follow-up).
 
 ## Context
 

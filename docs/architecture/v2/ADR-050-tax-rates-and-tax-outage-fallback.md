@@ -1,6 +1,6 @@
 # ADR-050. Tax behind TaxRates and wait-and-retry when tax is down
 
-**Status:** Accepted, 25 November 2026 (WAR-67; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 25 November 2026 (WAR-67).
 
 ## Context
 

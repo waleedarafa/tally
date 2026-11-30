@@ -1,6 +1,6 @@
 # ADR-049. The flags catalogue is persisted as a snapshot
 
-**Status:** Accepted, 25 November 2026 (WAR-66; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 25 November 2026 (WAR-66).
 
 ## Context
 
