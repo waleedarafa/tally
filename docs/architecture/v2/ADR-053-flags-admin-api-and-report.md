@@ -1,6 +1,6 @@
 # ADR-053. An admin API and a report for feature flags
 
-**Status:** Accepted, 26 November 2026 (WAR-66 follow-up; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 26 November 2026 (WAR-66 follow-up).
 
 ## Context
 

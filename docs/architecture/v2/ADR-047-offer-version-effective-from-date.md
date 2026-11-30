@@ -1,6 +1,6 @@
 # ADR-047. An offer version takes effect on a date
 
-**Status:** Accepted, 24 November 2026 (WAR-65; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 24 November 2026 (WAR-65).
 
 ## Context
 

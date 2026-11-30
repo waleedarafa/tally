@@ -1,6 +1,6 @@
 # ADR-052. An alert for a tax-quote queue that keeps retrying
 
-**Status:** Accepted, 26 November 2026 (WAR-67 follow-up; taken by delegation).
+**Status:** Accepted (confirmed by Waleed Arafa, 2026-11-30), 26 November 2026 (WAR-67 follow-up).
 
 ## Context
 
