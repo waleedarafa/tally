@@ -1,6 +1,6 @@
 # Slice 6 brief: the payment back office
 
-Status of this brief: **draft**. The three decisions below are open. The user chooses before PR-2.
+Status of this brief: **confirmed**. The user chose the three recommended options on 4 December 2026, on pull request 102: decision 1, option A; decision 2, option A; decision 3, option C.
 
 ## Goal
 
@@ -15,7 +15,7 @@ When this slice is done:
 - A person with the staff scope records each of these decisions over the back-office API, with an `Idempotency-Key`. The decision goes through the aggregate, so the transition table, the events and the guards apply as for any other outcome.
 - Each decision stores who made it (the token's subject), when, and why. That record stays in Tally's database.
 - The three runbooks name the command, not SQL.
-- Decision 022 (a recorded success that proves false) is made and built, or explicitly deferred with its reason.
+- Decision 022 (a recorded success that proves false) is built as decision 3, option C: a person records what the provider says, and nothing changes in Invoicing or Access.
 
 ## Why this slice comes next
 
@@ -46,7 +46,9 @@ When this slice is done:
 - **`PaymentGateway`** charges, looks up charges by reference, and reads settlement batches. It cannot refund. The fake provider models no refunds (CONTRACT.md §7).
 - **Record 022** is proposed: "what happens to an invoice and to access when a recorded success proves false; needs finance". Nothing is built for it. A `RECORDED_NOT_SETTLED` mismatch only raises `SettlementMismatch`.
 
-## Decisions for the user (open)
+## The decisions, confirmed by the user on 4 December 2026
+
+The user chose the recommended option of each (#102). The other options stay here with their costs, as the record of what was compared.
 
 ### 1. What "the person found no charge" does to an UNKNOWN attempt
 
@@ -54,20 +56,20 @@ The person looks at the dashboard and finds no charge for the reference. Should 
 
 | Option | What happens | Cost |
 |---|---|---|
-| **A. A technical failure (recommended)** | A new transition, UNKNOWN → TECHNICAL_FAILURE, by a person's decision. No event; the collection request is retried as a new attempt with a new key, as after any technical failure (ADR-013) | One more transition in the table. A card that would have been declined is tried once more before Collections sees it |
+| **A. A technical failure (chosen)** | A new transition, UNKNOWN → TECHNICAL_FAILURE, by a person's decision. No event; the collection request is retried as a new attempt with a new key, as after any technical failure (ADR-013) | One more transition in the table. A card that would have been declined is tried once more before Collections sees it |
 | B. A decline | UNKNOWN → DECLINED by the existing `RESOLVED_DECLINED`, with reason `SOFT`. `PaymentFailed` is published and Collections opens a case (rule 9) | The household is dunned for a charge Tally failed to make, though nothing says the card was bad |
 | C. The person chooses | Two decisions: "declined" (option B) and "not charged" (option A) | Two paths to test and explain. The dashboard rarely says which |
 
-Recommended: **A**. "Not charged" is what the person saw, and only a decline from the bank should start Collections.
+Chosen: **A**. "Not charged" is what the person saw, and only a decline from the bank should start Collections.
 
 ### 2. A refund: made by Tally, or recorded by Tally?
 
 | Option | What happens | Cost |
 |---|---|---|
-| **A. Recorded (recommended for this slice)** | The person refunds in the provider's dashboard, as today. A command records it on the upgrade intent: `refund_recorded_at`, who, and the provider's refund ID. `UpgradeRefundDue` clears | Tally still cannot refund; the dashboard step stays manual |
+| **A. Recorded (chosen for this slice)** | The person refunds in the provider's dashboard, as today. A command records it on the upgrade intent: `refund_recorded_at`, who, and the provider's refund ID. `UpgradeRefundDue` clears | Tally still cannot refund; the dashboard step stays manual |
 | B. Made by Tally | `PaymentGateway.refund(chargeId, amount, key)`; a refund attempt with its own states, key and reconciliation; the fake provider learns refunds (rule 12; CONTRACT.md) | A second money-moving path, with its own unknown outcome and key window. It depends on the real provider's API, which WAR-86 has not chosen |
 
-Recommended: **A** now; **B** with the real provider (WAR-86).
+Chosen: **A** now; **B** waits for the real provider (WAR-86).
 
 ### 3. Record 022: a recorded success that proves false
 
@@ -77,9 +79,9 @@ Tally recorded SUCCEEDED. The invoice is PAID and the household watches. Then se
 |---|---|---|
 | A. Reopen and dun | The person's decision "not charged" turns the attempt DECLINED (a new transition SUCCEEDED → DECLINED). The invoice goes back to unpaid, and Collections opens a case | A new backward transition, and an event `InvoicePaid` consumers must undo. Access may be taken away after the household has watched |
 | B. Keep PAID, write off | The invoice stays PAID, the money is written off, and finance is alerted | Revenue lost silently, unless finance acts |
-| **C. Hold for a person (recommended)** | No automatic change. The person records what the provider says: "charged after all" (the mismatch closes) or "not charged" (the mismatch stays open, recorded as a loss for finance). Nothing in Invoicing or Access changes | No automatic recovery of the money. Finance decides each case outside Tally |
+| **C. Hold for a person (chosen)** | No automatic change. The person records what the provider says: "charged after all" (the mismatch closes) or "not charged" (the mismatch closes, and its decision row records it as a loss for finance). Nothing in Invoicing or Access changes | No automatic recovery of the money. Finance decides each case outside Tally |
 
-Recommended: **C**, as the record says "needs finance". It keeps every state forward-only, and it can be extended to A or B once finance answers.
+Chosen: **C**, as the record says "needs finance". It keeps every state forward-only, and it can be extended to A or B once finance answers.
 
 ## Rules of the design (not open)
 
@@ -133,7 +135,7 @@ Write each acceptance test before its implementation, and show it red first.
 S-1 to S-3, tests only, and the spikes document.
 
 ### PR-1 · Docs: adopt this brief (no code)
-- README: rows for decisions 1, 2 and 3 (022 becomes a decided row if the user chooses).
+- README: rows for decisions 1 and 2, and row 022 becomes decided (option C).
 - design.md §5 and §8.
 - CLAUDE.md: the current slice is `docs/briefs/slice-6.md`.
 
@@ -158,14 +160,14 @@ The three runbooks name the commands. The decision metric, and promtool tests sh
 |---|---|---|
 | AT-1 to AT-30 | kept | They pass |
 | AT-31 | A person records a charge on an unknown attempt | An attempt is UNKNOWN past its key window. A staff token records SUCCEEDED with the provider's charge ID: the attempt is SUCCEEDED, `PaymentSucceeded` is published once, the invoice is PAID, and the decision row holds who, when and why. The same request again, with the same key, gives the same answer and changes nothing. The provider is not called |
-| AT-32 | A person records "not charged" | As decision 1 says. With option A: the attempt is TECHNICAL_FAILURE, no event, and a new attempt with a new key follows; Collections opens no case |
-| AT-33 | A person decides a settlement mismatch | Each of the four kinds can be decided and closes with its decision row. A `RECORDED_NOT_SETTLED` decision behaves as decision 3 says |
+| AT-32 | A person records "not charged" | Decision 1, option A: the attempt is TECHNICAL_FAILURE, no event, and a new attempt with a new key follows; Collections opens no case |
+| AT-33 | A person decides a settlement mismatch | Each of the four kinds can be decided and closes with its decision row. A `RECORDED_NOT_SETTLED` decision follows decision 3, option C: the decision is recorded, and nothing changes in Invoicing or Access |
 | AT-34 | A refund made is recorded | A REFUND_DUE upgrade intent: a staff token records the refund with the provider's refund ID; `UpgradeRefundDue`'s gauge drops to 0; a second record of the same refund is refused, under its named guard |
 | AT-35 | Only staff decide, and every decision is guarded | For each decision endpoint: no token, 401; a household's token, 403; an unknown attempt, mismatch or intent, 404; no `Idempotency-Key`, 400; a decision racing reconciliation, one wins and the loser gets 409 with nothing changed |
 
 ## Stop and ask, instead of deciding, when
 
-- A decision needs a transition the user did not choose (decision 1 or 3).
+- A decision needs a transition the user did not choose: anything beyond UNKNOWN → TECHNICAL_FAILURE by a person's decision, and the existing UNKNOWN → SUCCEEDED.
 - A module needs a dependency that the pinned graph does not have.
 - Any change to `contracts/access-facts/v1/`.
 - S-1 shows that the race in rule 4 cannot be decided by the existing locks.
