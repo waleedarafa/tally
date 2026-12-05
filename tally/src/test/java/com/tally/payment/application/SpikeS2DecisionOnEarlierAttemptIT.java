@@ -159,13 +159,13 @@ class SpikeS2DecisionOnEarlierAttemptIT extends AbstractReconcilingTest {
         // The events: two PaymentSucceeded with different charge ids — but the SAME sequence. settle() changed
         // nothing (outcome was already SUCCEEDED), so the request's version did not move and event #2 repeats
         // event #1's sequence. CLAUDE.md rule 7 says never two events with the same sequence: this is a gap.
-        PaymentSucceeded first = succeededByChargeId(reference, "ch_person");
-        PaymentSucceeded second = succeededByChargeId(reference, "ch_later");
-        assertThat(second.sequence()).as("the first event's sequence").isNotNull();
-        assertThat(first.sequence())
+        PaymentSucceeded laterAttemptEvent = succeededByChargeId(reference, "ch_later");
+        PaymentSucceeded personEvent = succeededByChargeId(reference, "ch_person");
+        assertThat(laterAttemptEvent.sequence()).as("the first event's sequence").isNotNull();
+        assertThat(personEvent.sequence())
                 .as("the person's event repeats the request's unchanged version: same sequence as the first "
                         + "event (CLAUDE.md rule 7 forbids two events with one sequence)")
-                .isEqualTo(second.sequence());
+                .isEqualTo(laterAttemptEvent.sequence());
     }
 
     /**
