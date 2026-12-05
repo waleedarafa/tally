@@ -6,7 +6,7 @@ Both test spikes stand in for the person's decision endpoint, which does not exi
 
 | Spike | Question | Answer | Pinned by |
 |---|---|---|---|
-| S-1 | Does exactly one win when reconciliation and a person resolve the same UNKNOWN attempt at once? | **Only for "charged vs charged".** Under true concurrency exactly one thread returns normally, the loser fails with `ObjectOptimisticLockingFailureException` from the version-checked `CollectionRequest` row — but only while that row's version is bumped. For decision 1A ("not charged") nothing protects the attempt: both writers commit and the later write wins (a gap). The brief's S-1 stop condition **is triggered** for 1A; PR-2 must not start before Waleed answers (see Stop-and-ask) | `SpikeS1RacePersonVsReconciliationIT` (9 tests) |
+| S-1 | Does exactly one win when reconciliation and a person resolve the same UNKNOWN attempt at once? | **Only for "charged vs charged".** Under true concurrency exactly one thread returns normally, the loser fails with `ObjectOptimisticLockingFailureException` from the version-checked `CollectionRequest` row — but only while that row's version is bumped. For decision 1A ("not charged") nothing protects the attempt: both writers commit and the later write wins (a gap). The brief's S-1 stop condition **is triggered** for 1A — **ANSWERED**: option B chosen, in chat, 5 December 2026, subject to two conditions; PR-2 may start once this PR is merged (see Stop-and-ask) | `SpikeS1RacePersonVsReconciliationIT` (9 tests) |
 | S-2 | Is a person's decision on an earlier attempt allowed, and what does Invoicing see? | **Allowed — but it is a double charge.** A success recorded on top of another success repeats the first event's sequence (breaking CLAUDE.md rule 7), and Invoicing paying the invoice once does not undo the two charges at the provider. PR-2 must refuse such a decision or flag it as refund due / mismatch (a recommendation) | `SpikeS2DecisionOnEarlierAttemptIT` (2 tests) |
 | S-3 | How does Kill Bill's "fix payment state" endpoint work, and what does it record? | **A blunt, unvalidated overwrite.** Direct DB write of transaction and payment state, no transition validation, no app-level lock on the write path; recorded via audit rows (`@Audited`) and `updated_by`/`updated_date` from call-context headers, plus bus events in the same transaction. No permission check found in this repo | Kill Bill `killbill` at 66ad031, read in the code (§S-3) |
 
@@ -14,7 +14,7 @@ Both test spikes stand in for the person's decision endpoint, which does not exi
 
 > "The race in rule 4: reconciliation resolves an UNKNOWN attempt while a person's decision commits. With today's locking, does exactly one win, and does the loser fail cleanly? Show it with a test that forces both orders" (`docs/briefs/slice-6.md`)
 
-**Finding:** today's locking decides "charged vs charged", but NOT decision 1A ("not charged"). Recording "charged" moves the request OPEN → SUCCEEDED, so its `@Version` is bumped and the loser gets an optimistic-lock failure; recording "not charged" leaves the request OPEN (`settle` changes nothing when `next == outcome`), no version is bumped anywhere, and `payment_attempt` has no version of its own — so reconciliation's "charged" and a person's "not charged" can both commit, and the later write decides. The brief's S-1 stop condition ("S-1 shows that the race in rule 4 cannot be decided by the existing locks") is therefore **triggered for 1A**: PR-2 must not start before Waleed answers (see Stop-and-ask below).
+**Finding:** today's locking decides "charged vs charged", but NOT decision 1A ("not charged"). Recording "charged" moves the request OPEN → SUCCEEDED, so its `@Version` is bumped and the loser gets an optimistic-lock failure; recording "not charged" leaves the request OPEN (`settle` changes nothing when `next == outcome`), no version is bumped anywhere, and `payment_attempt` has no version of its own — so reconciliation's "charged" and a person's "not charged" can both commit, and the later write decides. The brief's S-1 stop condition ("S-1 shows that the race in rule 4 cannot be decided by the existing locks") is therefore **triggered for 1A** — now **answered**: option B chosen, in chat, 5 December 2026; PR-2 may start once this PR is merged, subject to two conditions (see Stop-and-ask below).
 
 ### Findings
 
@@ -27,7 +27,7 @@ Both test spikes stand in for the person's decision endpoint, which does not exi
 | 5 | **GAP** (review finding 1): charged vs NOT charged, concurrent, forced so that both read UNKNOWN before either writes. Both commit — no exception: the later write decides the attempt's state. When reconciliation commits first, the person's write lands last: the attempt ends TECHNICAL_FAILURE although `PaymentSucceeded` has gone out and the request is SUCCEEDED, so a new attempt would be queued for a charge that went through (double charge, D2). When the person commits first, reconciliation's stale write lands last and silently overwrites the person's decision | `bothCommitAndLaterWriteWinsGapWhenReconciliationCommitsFirst`; `bothCommitAndLaterWriteWinsGapWhenPersonCommitsFirst` |
 | 6 | **Demonstration** of a possible remedy (not today's behaviour): when both paths first take `SELECT ... FOR UPDATE` on the attempt row and then re-check its state, exactly one proceeds in either arrival order and the other sees the changed state and is refused cleanly. Test-only evidence that a row lock both paths take can decide this race; no production code changes here | `rowLockDecidesTheRaceDemonstrationWhenReconciliationArrivesFirst`; `rowLockDecidesTheRaceDemonstrationWhenPersonArrivesFirst` |
 
-PR-2 therefore needs either a version on the attempt or a row lock both paths take. These are options for Waleed's decision, not decisions: see Stop-and-ask below.
+PR-2 therefore needs either a version on the attempt or a row lock both paths take. These were options for Waleed's decision; option B was chosen in chat on 5 December 2026 — see Stop-and-ask below.
 
 ## S-2. A person's decision on an earlier UNKNOWN attempt
 
@@ -65,8 +65,8 @@ Source: github.com/killbill/killbill at commit 66ad03152702c821b36693c3c92d06f39
 
 ## What this means for PR-1 to PR-6
 
-- **PR-1 (docs):** the brief's S-1 stop condition IS triggered for decision 1A — today's locking decides "charged vs charged" only, and under 1A both writers commit with the later write winning. PR-1 must not adopt "build on today's locking" for 1A; decisions 2A and 3C stand, but 1A needs Waleed's answer first (Stop-and-ask below).
-- **PR-2 (person's decision on an unknown attempt):** must not start before the Stop-and-ask question is answered. Where today's locking does apply ("charged vs charged"), exactly one winner and the loser failing with `ObjectOptimisticLockingFailureException` from the version-checked `CollectionRequest` row; the endpoint must turn that failure into the clean answer AT-35 expects (409, nothing changed). Do not assume `PaymentAttempt` has its own version column — it does not. And a success recorded on top of another success is a double charge: PR-2 should refuse such a decision or flag it as refund due / mismatch (a recommendation; S-2 also shows the second event would repeat the first's sequence, breaking rule 7).
+- **PR-1 (docs):** the brief's S-1 stop condition IS triggered for decision 1A — today's locking decides "charged vs charged" only, and under 1A both writers commit with the later write winning. PR-1 must not adopt "build on today's locking" for 1A; decisions 2A and 3C stand. The stop-and-ask is answered in chat on 5 December 2026 — option B with two conditions (see Stop-and-ask below). PR-1 may add a decision record for that choice; this PR does not.
+- **PR-2 (person's decision on an unknown attempt):** may start once this PR is merged, subject to the two conditions of Waleed's answer (option B): take the lock after any provider call, never around it; and take the locks in the same order on both paths — attempt row first, then collection request. Where today's locking does apply ("charged vs charged"), exactly one winner and the loser failing with `ObjectOptimisticLockingFailureException` from the version-checked `CollectionRequest` row; the endpoint must turn that failure into the clean answer AT-35 expects (409, nothing changed). Do not assume `PaymentAttempt` has its own version column — it does not. And a success recorded on top of another success is a double charge: PR-2 should refuse such a decision or flag it as refund due / mismatch (a recommendation; S-2 also shows the second event would repeat the first's sequence, breaking rule 7).
 - **PR-3 (settlement mismatch):** these spikes tested the UNKNOWN-attempt path only; nothing follows directly for PR-3 beyond the race handling PR-2 needs. It proceeds per the brief.
 - **PR-4 (refund recording):** no direct consequence from these findings.
 - **PR-5 (runbooks, metrics, alerts):** the runbook for an unknown payment past its key window can state what happens when a person and reconciliation decide at once — but it must distinguish the two cases S-1 pins: charged vs charged has exactly one winner, while under decision 1A both writers commit today until a remedy is chosen (Stop-and-ask). And deciding an earlier UNKNOWN attempt on top of another success is a double charge needing refund due / mismatch (S-2), not something safe to leave unguarded.
@@ -74,15 +74,24 @@ Source: github.com/killbill/killbill at commit 66ad03152702c821b36693c3c92d06f39
 
 ## Stop-and-ask items
 
-**Triggered by PR-0 — a question for Waleed, before PR-2 starts:**
+**Triggered by PR-0 — a question for Waleed; ANSWERED in chat on 5 December 2026 (option B):**
 
-The brief's S-1 stop condition ("S-1 shows that the race in rule 4 cannot be decided by the existing locks") IS triggered for decision 1A (UNKNOWN → TECHNICAL_FAILURE by a person): `bothCommitAndLaterWriteWinsGapWhenReconciliationCommitsFirst` and `bothCommitAndLaterWriteWinsGapWhenPersonCommitsFirst` show both writers commit and the later write wins. PR-2 must not start before this is answered. Options:
+The brief's S-1 stop condition ("S-1 shows that the race in rule 4 cannot be decided by the existing locks") IS triggered for decision 1A (UNKNOWN → TECHNICAL_FAILURE by a person): `bothCommitAndLaterWriteWinsGapWhenReconciliationCommitsFirst` and `bothCommitAndLaterWriteWinsGapWhenPersonCommitsFirst` show both writers commit and the later write wins. This question is **ANSWERED** — see the decision below; PR-2 may start once this PR is merged, subject to its two conditions. The options as asked were:
 
 - **(A)** A nullable version column on `payment_attempt` (ADR-009 rolling deploys: add it nullable, enforce in a later release). The old release does not bump it, so it only protects once both paths run the new code — there is a window during rollout where nothing protects the attempt.
 - **(B)** A pessimistic row lock (`SELECT ... FOR UPDATE` on the attempt) taken first by BOTH the person's command and reconciliation. This changes reconciliation's code; `rowLockDecidesTheRaceDemonstrationWhenReconciliationArrivesFirst` and `rowLockDecidesTheRaceDemonstrationWhenPersonArrivesFirst` demonstrate that it decides the race in either arrival order.
 - **(C)** The person's command also touches the request row (bumps its version) in the same transaction, so the existing request lock decides — but it changes the request for what is a no-op on it, and reconciliation must do the same to stay symmetric.
 
 Recommendation: option B — the demonstration tests prove it decides the race with no schema change and no rolling-deploy window where protection is missing; option A also works but only protects once both paths run the new code. (The review hints at A or B.)
+
+**Decision by the user, in chat, 5 December 2026:**
+
+> I agree with B, with two conditions for PR-2:
+>
+> 1. Take the lock after any provider call, never around it. Reconciliation calls the provider, and rule 6 forbids holding a transaction open during that call.
+> 2. Take the locks in the same order on both paths: attempt row first, then collection request. Otherwise two transactions can deadlock.
+
+Option B is chosen. PR-2 must honour both conditions: (1) take the lock after any provider call, never around it; (2) take the locks in the same order on both paths — attempt row first, then collection request. The stop-and-ask is no longer waiting: PR-2 may start once this PR is merged, subject to those two conditions.
 
 Also unchanged from before, still true:
 
